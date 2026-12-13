@@ -318,3 +318,14 @@ legend { float: none; width: auto; padding: 0 8px; margin: 0 0 0 -8px; backgroun
   .wstep { padding: 0 14px 18px } .whead { margin-inline: -14px; padding-inline: 14px }
   .card { padding: 16px } .decks, .modes { padding: 0 12px }
 }
+
+/* Accueil vide : étapes encadrées comme le reste */
+.steps { background: var(--panel); border: 1px solid var(--edge) }
+.steps li, .steps li:first-child { padding: 18px 20px 20px; border-right: 1px solid var(--edge) }
+.steps li:last-child { border-right: 0 }
+.hero { padding-bottom: 8px }
+.foot { border-top-color: var(--edge) }
+@media (max-width: 680px) {
+  .steps li, .steps li:first-child { border-right: 0; border-bottom: 1px solid var(--edge); padding: 14px 16px }
+  .steps li:last-child { border-bottom: 0 }
+}
