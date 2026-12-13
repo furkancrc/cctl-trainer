@@ -90,7 +90,7 @@ export const BLOCK_SIZE = 50;
 export const SOURCES = {
   copie: {
     label: "Copie de CCTL corrigée",
-    hint: "Ta copie de CCTL (ou tout QCM corrigé) en PDF ou en captures, même en anglais. Claude la recopie, tu peux demander des questions en plus.",
+    hint: "PDF ou captures, même en anglais.",
     extra: true,
     task: `Le ou les documents joints sont des copies corrigées de CCTL (QCM d'examen) : pour chaque question, l'énoncé, les propositions A, B, C…, la colonne « Réponse attendue » (la correction) et la colonne « Réponse saisie » (ce que le candidat a coché).
 - {PLAN}
@@ -107,7 +107,7 @@ export const SOURCES = {
   },
   prosit: {
     label: "Prosits retour (CESI)",
-    hint: "Tes prosits retour en PDF : Claude écrit les questions à partir du cours qu'ils contiennent.",
+    hint: "Claude écrit les questions à partir de tes prosits.",
     counted: true,
     task: `Les documents joints sont des prosits retour (méthode PBL du CESI). Ils contiennent les mots-clés et leurs définitions, le contexte, la problématique, les hypothèses validées (✔), partiellement validées (◐) ou invalidées (✘) avec leur justification, les AAV (acquis d'apprentissage visés) et le compte rendu (CER). Ils sont le cours sur lequel l'étudiant sera évalué.
 - Écris exactement {N} questions de QCM sur les notions de ces prosits, réparties sur tous les prosits joints selon la quantité de contenu de chacun.
@@ -122,7 +122,7 @@ export const SOURCES = {
   },
   cours: {
     label: "Cours ou notes",
-    hint: "Un cours, un TD, des slides : Claude écrit des questions dessus.",
+    hint: "Cours, TD ou slides.",
     counted: true,
     task: `À partir du ou des documents joints (cours, TD, notes), écris exactement {N} questions de QCM qui couvrent les notions importantes, du plus simple au plus difficile.
 - 4 ou 5 propositions par question, des distracteurs plausibles (erreurs classiques), aucune question ambiguë.
@@ -132,7 +132,7 @@ export const SOURCES = {
   },
   texte: {
     label: "Questions collées",
-    hint: "Tu colles les questions et réponses en texte sous le prompt.",
+    hint: "Questions et réponses en texte.",
     extra: true,
     task: `Les questions sont collées à la fin de ce message, avec leurs réponses.
 - Convertis-les toutes au format ci-dessous, sans modifier leur sens ni l'ordre des propositions.

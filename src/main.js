@@ -90,16 +90,16 @@ function viewHome() {
     <section class="hero">
       <span class="eyebrow">Entraînement aux CCTL</span>
       <h1>Révise tes CCTL jusqu'à tout avoir juste</h1>
-      <p class="lead">Ajoute ta copie de CCTL corrigée : Claude la transforme en questions, en français même si elle est en anglais. Tu révises ensuite par paquets jusqu'à tout avoir juste.</p>
+      <p class="lead">Ta copie corrigée devient un paquet de questions, en français même si elle est en anglais.</p>
       <div class="actions">
         <a class="btn primary big" href="#ajouter">Ajouter mon premier CCTL</a>
         <button class="btn ghost" id="example">Essayer avec un paquet d'exemple</button>
       </div>
     </section>
     <ol class="steps">
-      <li><b>Choisis ton document</b><span>Copie de CCTL corrigée, prosits retour ou cours, et le nombre de questions voulu.</span></li>
-      <li><b>Un clic vers Claude</b><span>Le site copie le prompt et ouvre Claude : tu joins ton PDF et tu envoies.</span></li>
-      <li><b>Dépose son fichier</b><span>Claude te donne un fichier .json : dépose-le, le paquet est vérifié et ajouté.</span></li>
+      <li><b>Choisis ton document</b><span>CCTL, prosits ou cours.</span></li>
+      <li><b>Envoie-le à Claude</b><span>Le prompt est copié pour toi.</span></li>
+      <li><b>Dépose son fichier</b><span>Et c'est prêt à réviser.</span></li>
     </ol>
     ${state.storageOk ? "" : `<p class="fb ko">Ce navigateur bloque le stockage local : les paquets importés seront perdus en fermant la page.</p>`}`;
     document.getElementById("example").onclick = importExample;
@@ -137,8 +137,7 @@ function viewHome() {
     <div class="shead"><h2>Mes paquets</h2><span class="count">(${String(decks.length).padStart(2, "0")})</span><span class="spacer"></span>
       <button class="btn small ghost" id="all">${sel.size === decks.length ? "Tout désélectionner" : "Tout sélectionner"}</button>
       <a class="btn small" href="#ajouter">Ajouter un paquet +</a></div>
-    <p class="muted small">Coche un paquet pour le réviser seul, ou plusieurs pour un entraînement mixte.</p>
-    <ul class="decks">${decks.map(row).join("")}</ul>
+        <ul class="decks">${decks.map(row).join("")}</ul>
   </section>
   <section class="block">
     <div class="shead"><h2>S'entraîner</h2><span class="count">(${String(cards.length).padStart(2, "0")})</span><span class="spacer"></span><span class="chip">${esc(selTitle)} · ${plural(cards.length, "question")}</span></div>
@@ -226,10 +225,10 @@ function openClaude(done) {
   }, 1500);
 }
 const KINDS = {
-  copie: { icon: "✓", what: "ta copie de CCTL corrigée", attach: "ton PDF de CCTL (ou des captures)" },
-  prosit: { icon: "P", what: "tes prosits retour", attach: "tous tes prosits retour en PDF" },
-  cours: { icon: "C", what: "ton cours ou tes notes", attach: "ton cours, tes slides ou tes notes" },
-  texte: { icon: "T", what: "des questions en texte", attach: "rien : colle tes questions à la place de [colle tes questions ici]" }
+  copie: { icon: "✓", what: "ta copie de CCTL corrigée", attach: "ton PDF de CCTL" },
+  prosit: { icon: "P", what: "tes prosits retour", attach: "tes prosits retour" },
+  cours: { icon: "C", what: "ton cours ou tes notes", attach: "ton cours" },
+  texte: { icon: "T", what: "des questions en texte", attach: "rien, colle tes questions dans le prompt" }
 };
 
 function viewAdd() {
@@ -237,7 +236,7 @@ function viewAdd() {
   $app.innerHTML = nav("ajouter") + `
   <section class="block">
     <h1 class="h1s">Ajouter un paquet</h1>
-    <p class="muted">Claude transforme ton document en un fichier de questions, tu le déposes ici. Ça prend quelques minutes.</p>
+    <p class="lead">Quelques minutes, trois étapes.</p>
   </section>
   <ol class="wizard">
     <li class="wstep">
@@ -254,7 +253,7 @@ function viewAdd() {
       <div class="whead"><span class="wnum">(02)</span><h2>Donne-le à Claude</h2></div>
       <div class="go-claude">
         <button class="btn primary big" id="go">Copier le prompt et ouvrir Claude</button>
-        <span class="muted small" id="go-state">Ouvre l'app Claude si elle est installée, sinon Claude sur le web.</span>
+        <span class="muted" id="go-state">Ouvre l'app Claude, sinon le web.</span>
       </div>
       <ul class="howto" id="howto"></ul>
       <details class="promptbox"><summary>Voir le prompt</summary>
@@ -268,7 +267,7 @@ function viewAdd() {
       <input type="file" id="file-in" accept=".json,application/json" multiple hidden>
       <div id="report" aria-live="polite"></div>
       <details class="pastebox"><summary>Claude a répondu en texte ? Colle sa réponse</summary>
-        <div class="row"><button class="btn small" id="paste">Coller la réponse</button><span class="muted small">ou Ctrl+V dans la zone : copie toute la réponse avec le bouton « Copier » sous son message.</span></div>
+        <div class="row"><button class="btn small" id="paste">Coller la réponse</button><span class="muted">ou Ctrl+V dans la zone.</span></div>
         <textarea id="json-in" spellcheck="false" placeholder="Colle la réponse de Claude ici"></textarea>
       </details>
     </li>
@@ -282,13 +281,9 @@ function viewAdd() {
     renderNum();
     $app.querySelectorAll("[data-src]").forEach(b => b.setAttribute("aria-checked", b.dataset.src === st.source));
     const tips = [
-      `Dans Claude, joins ${kind.attach} avec le trombone (ou glisse le fichier).`,
-      "Colle le prompt dans le message (Ctrl+V) et envoie.",
-      st.source === "copie"
-        ? `Un CCTL par conversation. Claude reprend toutes ses questions (traduites en français s'il est en anglais)${st.extra ? ` et en ajoute ${st.extra} sur les mêmes notions` : ""}.`
-        : src.counted ? `Claude écrit ${st.count} questions.` : `Claude reprend toutes tes questions${st.extra ? ` et en ajoute ${st.extra}` : ""}.`,
-      "S'il s'arrête avant la fin, écris « continue ».",
-      "Claude te donne un fichier .json : télécharge-le et reviens ici pour l'étape 3."
+      `Joins ${kind.attach}.`,
+      `Colle le prompt (Ctrl+V) et envoie.${st.source === "copie" ? " Un CCTL par conversation." : ""}`,
+      "Télécharge le fichier .json de Claude."
     ];
     document.getElementById("howto").innerHTML = tips.map(t => `<li>${esc(t)}</li>`).join("");
   };
@@ -313,8 +308,8 @@ function viewAdd() {
     wrap.querySelectorAll("[data-num]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.num === st[key]));
     const doc = st.source === "copie" ? "du CCTL" : "collées";
     wrap.querySelector("#num-hint").textContent = counted ? "" : st.extra
-      ? `Les questions ${doc} + ${st.extra} questions d'entraînement sur les mêmes notions.`
-      : `Seulement les questions ${doc}. Tu peux en demander en plus pour t'entraîner.`;
+      ? `+ ${st.extra} questions d'entraînement.`
+      : `Seulement les questions ${doc}.`;
   }
   document.getElementById("title").oninput = e => { st.title = e.target.value.trim().replace(/"/g, "'"); paint(); };
   const cp = document.getElementById("copy");
