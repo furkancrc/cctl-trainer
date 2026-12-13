@@ -57,10 +57,10 @@ let timerId = null;
 function stopAll() { if (timerId) clearInterval(timerId); timerId = null; keyHandler = null; }
 
 function nav(active) {
-  const link = (h, label) => `<a href="#${h}" class="${active === h ? "on" : ""}">${label}</a>`;
+  const link = (h, label, cls = "") => `<a href="#${h}" class="${cls} ${active === h ? "on" : ""}">${label}</a>`;
   return `<header class="topbar">
-    <a href="#" class="brand"><span class="logo" aria-hidden="true">A<span>B</span>C</span>CCTL Trainer</a>
-    <nav>${link("", "Mes paquets")}${link("ajouter", "+ Ajouter un paquet")}</nav>
+    <a href="#" class="brand">CCTL Trainer<span class="logo" aria-hidden="true">QCM · <span>A</span>BCD</span></a>
+    <nav>${link("", "Mes paquets")}${link("ajouter", "Ajouter un paquet +", "cta")}</nav>
   </header>`;
 }
 function route() {
@@ -79,7 +79,7 @@ function viewHome() {
     $app.innerHTML = nav("") + `
     <section class="hero">
       <span class="eyebrow">Entraînement aux CCTL</span>
-      <h1>Révise tes CCTL passés par paquets, jusqu'à tout avoir juste.</h1>
+      <h1>Révise tes CCTL jusqu'à tout avoir juste</h1>
       <p class="lead">Ajoute ta copie de CCTL corrigée : Claude la transforme en questions, en français même si elle est en anglais. Tu révises ensuite par paquets jusqu'à tout avoir juste.</p>
       <div class="actions">
         <a class="btn primary big" href="#ajouter">Ajouter mon premier CCTL</a>
@@ -124,14 +124,14 @@ function viewHome() {
 
   $app.innerHTML = nav("") + `
   <section class="block">
-    <div class="row"><h2>Mes paquets</h2><span class="spacer"></span>
+    <div class="shead"><h2>Mes paquets</h2><span class="count">(${String(decks.length).padStart(2, "0")})</span><span class="spacer"></span>
       <button class="btn small ghost" id="all">${sel.size === decks.length ? "Tout désélectionner" : "Tout sélectionner"}</button>
-      <a class="btn small primary" href="#ajouter">+ Ajouter un paquet</a></div>
+      <a class="btn small" href="#ajouter">Ajouter un paquet +</a></div>
     <p class="muted small">Coche un paquet pour le réviser seul, ou plusieurs pour un entraînement mixte.</p>
     <ul class="decks">${decks.map(row).join("")}</ul>
   </section>
   <section class="block">
-    <div class="row"><h2>S'entraîner</h2><span class="spacer"></span><span class="chip">${esc(selTitle)} · ${plural(cards.length, "question")}</span></div>
+    <div class="shead"><h2>S'entraîner</h2><span class="count">(${String(cards.length).padStart(2, "0")})</span><span class="spacer"></span><span class="chip">${esc(selTitle)} · ${plural(cards.length, "question")}</span></div>
     <div class="modes">
       ${mode("learn", S.size, "Apprendre par paquets", `Paquets de ${S.size}. Une carte ratée repart en fin de paquet jusqu'à ce qu'elle soit juste.`, plural(nb, "paquet"), !cards.length)}
       ${mode("cards", "⇄", "Cartes recto verso", "Lis, retourne la carte, et dis-toi honnêtement si tu savais.", plural(nb, "paquet"), !cards.length)}
@@ -231,7 +231,7 @@ function viewAdd() {
   </section>
   <ol class="wizard">
     <li class="wstep">
-      <div class="whead"><span class="wnum">1</span><h2>Qu'est-ce que tu as ?</h2></div>
+      <div class="whead"><span class="wnum">(01)</span><h2>Qu'est-ce que tu as ?</h2></div>
       <div class="sources" role="radiogroup" aria-label="Ce que tu donnes à Claude">
         ${Object.entries(SOURCES).map(([k, s]) => `<button role="radio" class="source" data-src="${k}" aria-checked="${k === st.source}"><b>${s.label}</b><span>${s.hint}</span></button>`).join("")}
       </div>
@@ -241,7 +241,7 @@ function viewAdd() {
       </div>
     </li>
     <li class="wstep">
-      <div class="whead"><span class="wnum">2</span><h2>Donne-le à Claude</h2></div>
+      <div class="whead"><span class="wnum">(02)</span><h2>Donne-le à Claude</h2></div>
       <div class="go-claude">
         <button class="btn primary big" id="go">Copier le prompt et ouvrir Claude</button>
         <span class="muted small" id="go-state">Ouvre l'app Claude si elle est installée, sinon Claude sur le web.</span>
@@ -253,7 +253,7 @@ function viewAdd() {
       </details>
     </li>
     <li class="wstep">
-      <div class="whead"><span class="wnum">3</span><h2>Ajoute le fichier de Claude</h2></div>
+      <div class="whead"><span class="wnum">(03)</span><h2>Ajoute le fichier de Claude</h2></div>
       <label class="drop big" id="drop" for="file-in"><b>Dépose ici le fichier .json téléchargé depuis Claude</b><span>ou clique pour le choisir</span></label>
       <input type="file" id="file-in" accept=".json,application/json" multiple hidden>
       <div id="report" aria-live="polite"></div>
