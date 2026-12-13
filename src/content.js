@@ -90,18 +90,18 @@ export const BLOCK_SIZE = 50;
 export const SOURCES = {
   copie: {
     label: "Copie de CCTL corrigée",
-    hint: "Ta copie de CCTL (ou tout QCM corrigé) en PDF ou en captures, même en anglais. Claude la recopie puis ajoute des questions sur les mêmes notions.",
-    counted: true,
+    hint: "Ta copie de CCTL (ou tout QCM corrigé) en PDF ou en captures, même en anglais. Claude la recopie, tu peux demander des questions en plus.",
+    extra: true,
     task: `Le ou les documents joints sont des copies corrigées de CCTL (QCM d'examen) : pour chaque question, l'énoncé, les propositions A, B, C…, la colonne « Réponse attendue » (la correction) et la colonne « Réponse saisie » (ce que le candidat a coché).
-- Le paquet doit contenir {N} questions en tout : d'abord les questions du CCTL, puis des questions d'entraînement pour compléter.
-- Partie 1, le CCTL : recopie CHAQUE question, dans l'ordre, sans en oublier, avec toutes ses propositions dans leur ordre d'origine. Ajoute le tag « CCTL ».
+- {PLAN}
+- Recopie CHAQUE question du CCTL, dans l'ordre, sans en oublier, avec toutes ses propositions dans leur ordre d'origine. Ajoute le tag « CCTL ».
 - La bonne réponse est celle de la colonne « Réponse attendue », jamais celle de « Réponse saisie ».
 - Reprends « réponse unique » ou « réponses multiples » dans "type".
 - Question d'association (« Élément à associer » / « Réponse attendue ») : transforme-la en une question à réponse unique par élément à associer, dans l'ordre. Énoncé : la consigne adaptée à l'élément (« Quelle est la mission principale du RSSI ? »). Propositions : toutes les descriptions de la colonne « Réponse attendue », dans l'ordre du tableau. "id" : q4a, q4b… pour la question 4. Tag « association ».
 - Explication : reprends le commentaire du correcteur s'il existe, sinon écris une explication courte qui justifie la bonne réponse.
 - Si une correction officielle est manifestement fausse, mets la vraie bonne réponse dans "answers" et commence "explanation" par « Correction officielle contestée : » suivi de la réponse officielle et de la raison.
 - Corrige les fautes de frappe évidentes de l'énoncé, mais garde telles quelles celles des propositions fausses (elles peuvent être un piège).
-- Partie 2, l'entraînement : complète jusqu'à {N} questions avec de nouvelles questions dans le même style et le même niveau, sur les notions du CCTL et les notions voisines du programme de cette matière. Varie les angles : définitions, mises en situation, commandes, comparaisons, pièges classiques. Aucune ne doit reprendre une question du CCTL. Ajoute le tag « Entraînement ». Si le CCTL a déjà {N} questions ou plus, recopie-les toutes et n'en ajoute pas.
+{TRAINING}
 - Ne recopie jamais le nom du candidat, ses notes ni ses réponses.
 - "deck.title" : la matière et « CCTL », sans le préfixe de langue (« EN - S.I. - Système d'information (CCTL) » devient « S.I. · Système d'information · CCTL »). "deck.subject" : la matière.`
   },
@@ -133,17 +133,26 @@ export const SOURCES = {
   texte: {
     label: "Questions collées",
     hint: "Tu colles les questions et réponses en texte sous le prompt.",
-    counted: true,
+    extra: true,
     task: `Les questions sont collées à la fin de ce message, avec leurs réponses.
 - Convertis-les toutes au format ci-dessous, sans modifier leur sens ni l'ordre des propositions.
-- Complète ensuite jusqu'à {N} questions en tout avec de nouvelles questions sur les mêmes notions (tag « Entraînement »). S'il y en a déjà {N} ou plus, n'en ajoute pas.
+{TRAINING}
 - Si une réponse n'est pas donnée, déduis-la et signale-le dans "explanation" par « Réponse déduite : ».`
   }
 };
 
-export function buildPrompt({ source = "copie", count = 100, title = "" }) {
+export function buildPrompt({ source = "copie", count = 100, extra = 0, title = "" }) {
   const s = SOURCES[source] || SOURCES.copie;
-  const task = s.task.replaceAll("{N}", String(count));
+  const doc = source === "copie" ? "du CCTL" : "du document";
+  // Copie de CCTL / questions collées : seulement leurs questions, sauf si l'utilisateur en demande en plus.
+  const plan = extra
+    ? `Le paquet contient toutes les questions ${doc}, puis exactement ${extra} questions d'entraînement en plus.`
+    : `Le paquet contient exactement les questions ${doc}, ni plus ni moins.`;
+  const training = extra
+    ? `- Questions en plus : ajoute exactement ${extra} nouvelles questions dans le même style et le même niveau, sur les notions ${doc} et les notions voisines du programme de cette matière. Varie les angles : définitions, mises en situation, commandes, comparaisons, pièges classiques. Aucune ne doit reprendre une question ${doc}. Ajoute-leur le tag « Entraînement ».`
+    : `- N'ajoute aucune question qui ne figure pas ${source === "copie" ? "dans le CCTL" : "dans le document"}.`;
+  const task = s.task.replaceAll("{N}", String(count)).replace("{PLAN}", plan).replace("{TRAINING}", training);
+  const big = s.counted ? count > BLOCK_SIZE : extra > 0;
   const blocks = Math.ceil(count / BLOCK_SIZE);
   const split = s.counted
     ? blocks > 1
@@ -158,7 +167,7 @@ ${task}
 FORMAT DE SORTIE
 Livre le paquet sous forme d'UN fichier .json à télécharger, pas en texte dans ta réponse :
 - Crée le fichier avec ton outil d'exécution de code : construis les questions dans un script Python, puis écris-les avec json.dump(paquet, f, ensure_ascii=False, indent=2). Le JSON est ainsi toujours valide. Écris les formules LaTeX dans des chaînes brutes (r"$\\frac{1}{2}$") : json.dump double les antislashs tout seul.
-- Le fichier contient un seul paquet avec toutes les questions${s.counted && count > BLOCK_SIZE ? ` (pour ${count} questions, ajoute-les au script par lots de ${BLOCK_SIZE} si besoin, mais livre un seul fichier)` : ""}. Nom du fichier : le titre du paquet en minuscules, sans accents, mots séparés par des tirets, par exemple « si-systeme-d-information-cctl.json ».
+- Le fichier contient un seul paquet avec toutes les questions${big ? ` (ajoute-les au script par lots de ${BLOCK_SIZE} si besoin, mais livre un seul fichier)` : ""}. Nom du fichier : le titre du paquet en minuscules, sans accents, mots séparés par des tirets, par exemple « si-systeme-d-information-cctl.json ».
 - Avant de livrer, recharge le fichier avec json.load et vérifie : nombre de questions, chaque index de "answers" existe dans "choices", aucun "id" en double.
 - Dans ta réponse, écris seulement le lien du fichier et une ou deux phrases : nombre de questions, et les corrections officielles contestées s'il y en a.
 - Seulement si tu ne peux pas créer de fichier : réponds avec des blocs de code \`\`\`json, sans texte autour (voir règles 10 et 11).
@@ -176,7 +185,7 @@ RÈGLES
 9. "id" unique par question : q1, q2, q3… (q4a, q4b… pour une association découpée).
 10. Réponse en texte seulement (sans fichier) : ${split}
 11. Réponse en texte seulement : si ta réponse va être coupée par sa longueur, termine proprement le bloc en cours, puis écris seulement : « Écris continue pour la suite. » Quand on t'écrit « continue », reprends au bloc suivant sans répéter les questions déjà écrites.
-12. Avant de livrer, vérifie : JSON valide, chaque index de "answers" existe dans "choices", aucune question oubliée, exactement ${count} questions au total${source === "copie" || source === "texte" ? " (ou toutes celles du document si elles sont plus nombreuses)" : ""}.
+12. Avant de livrer, vérifie : JSON valide, chaque index de "answers" existe dans "choices", aucune question oubliée, ${s.counted ? `exactement ${count} questions au total` : `toutes les questions ${doc}${extra ? ` plus exactement ${extra} questions d'entraînement` : ", aucune en plus"}`}.
 
 EXEMPLE DE CONTENU DU FICHIER
 \`\`\`json

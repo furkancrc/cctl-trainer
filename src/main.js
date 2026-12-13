@@ -223,7 +223,7 @@ const KINDS = {
 };
 
 function viewAdd() {
-  const st = { source: "copie", count: 100, title: "", copied: false };
+  const st = { source: "copie", count: 100, extra: 0, title: "" };
   $app.innerHTML = nav("ajouter") + `
   <section class="block">
     <h1 class="h1s">Ajouter un paquet</h1>
@@ -236,9 +236,7 @@ function viewAdd() {
         ${Object.entries(SOURCES).map(([k, s]) => `<button role="radio" class="source" data-src="${k}" aria-checked="${k === st.source}"><b>${s.label}</b><span>${s.hint}</span></button>`).join("")}
       </div>
       <div class="row wrapf" id="opts">
-        <div class="field" id="count-wrap"><span>Nombre de questions</span>
-          <span class="row"><span class="seg" id="count-seg">${[25, 50, 100, 150].map(n => `<button type="button" data-count="${n}" aria-pressed="${n === 100}">${n}</button>`).join("")}</span>
-          <input type="number" id="count" min="5" max="300" step="5" value="100" aria-label="Nombre de questions" class="count-in"></span></div>
+        <div class="field" id="num-wrap"></div>
         <label class="field grow">Nom du paquet (facultatif) <input type="text" id="title" placeholder="Claude le choisit si tu le laisses vide"></label>
       </div>
     </li>
@@ -271,27 +269,43 @@ function viewAdd() {
   const paint = () => {
     const src = SOURCES[st.source], kind = KINDS[st.source];
     out.textContent = buildPrompt(st);
-    document.getElementById("count-wrap").hidden = !src.counted;
+    renderNum();
     $app.querySelectorAll("[data-src]").forEach(b => b.setAttribute("aria-checked", b.dataset.src === st.source));
     const tips = [
       `Dans Claude, joins ${kind.attach} avec le trombone (ou glisse le fichier).`,
       "Colle le prompt dans le message (Ctrl+V) et envoie.",
       st.source === "copie"
-        ? `Un CCTL par conversation. Claude le recopie (traduit en français s'il est en anglais), puis complète jusqu'à ${st.count} questions sur les mêmes notions.`
-        : `Claude écrit ${st.count} questions.`,
+        ? `Un CCTL par conversation. Claude reprend toutes ses questions (traduites en français s'il est en anglais)${st.extra ? ` et en ajoute ${st.extra} sur les mêmes notions` : ""}.`
+        : src.counted ? `Claude écrit ${st.count} questions.` : `Claude reprend toutes tes questions${st.extra ? ` et en ajoute ${st.extra}` : ""}.`,
       "S'il s'arrête avant la fin, écris « continue ».",
       "Claude te donne un fichier .json : télécharge-le et reviens ici pour l'étape 3."
     ];
     document.getElementById("howto").innerHTML = tips.map(t => `<li>${esc(t)}</li>`).join("");
   };
   $app.querySelectorAll("[data-src]").forEach(b => b.onclick = () => { st.source = b.dataset.src; paint(); });
-  const setCount = n => {
-    st.count = Math.max(5, Math.min(300, Math.round(+n) || 100));
-    $app.querySelectorAll("[data-count]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.count === st.count));
-    paint();
-  };
-  document.getElementById("count").oninput = e => setCount(e.target.value);
-  $app.querySelectorAll("[data-count]").forEach(b => b.onclick = () => { document.getElementById("count").value = b.dataset.count; setCount(b.dataset.count); });
+  /* Nombre de questions : total pour prosits et cours ; pour un CCTL, questions en plus (0 par défaut). */
+  let numMode = "";
+  function renderNum() {
+    const counted = !!SOURCES[st.source].counted, mode = counted ? "count" : "extra";
+    const key = counted ? "count" : "extra";
+    const presets = counted ? [25, 50, 100, 150] : [0, 10, 25, 50];
+    const wrap = document.getElementById("num-wrap");
+    if (mode !== numMode) {
+      numMode = mode;
+      wrap.innerHTML = `<span>${counted ? "Nombre de questions" : "Questions en plus"}</span>
+        <span class="row"><span class="seg">${presets.map(n => `<button type="button" data-num="${n}">${n || "Aucune"}</button>`).join("")}</span>
+        <input type="number" id="num" min="${counted ? 5 : 0}" max="300" step="5" value="${st[key]}" class="count-in" aria-label="${counted ? "Nombre de questions" : "Questions d'entraînement en plus"}"></span>
+        <span class="small" id="num-hint"></span>`;
+      const set = n => { st[key] = Math.max(counted ? 5 : 0, Math.min(300, Math.round(+n) || (counted ? 100 : 0))); paint(); };
+      wrap.querySelector("#num").oninput = e => set(e.target.value);
+      wrap.querySelectorAll("[data-num]").forEach(b => b.onclick = () => { wrap.querySelector("#num").value = b.dataset.num; set(b.dataset.num); });
+    }
+    wrap.querySelectorAll("[data-num]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.num === st[key]));
+    const doc = st.source === "copie" ? "du CCTL" : "collées";
+    wrap.querySelector("#num-hint").textContent = counted ? "" : st.extra
+      ? `Les questions ${doc} + ${st.extra} questions d'entraînement sur les mêmes notions.`
+      : `Seulement les questions ${doc}. Tu peux en demander en plus pour t'entraîner.`;
+  }
   document.getElementById("title").oninput = e => { st.title = e.target.value.trim().replace(/"/g, "'"); paint(); };
   const cp = document.getElementById("copy");
   cp.onclick = () => copy(out.textContent, cp);

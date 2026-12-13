@@ -235,3 +235,4 @@ textarea.over { border-color: var(--accent); background: var(--accent-soft) }
 details.pastebox summary { cursor: pointer; color: var(--muted); font-size: .9rem; font-weight: 600 }
 details.pastebox[open] { display: flex; flex-direction: column; gap: 10px }
 .drop.big span { font: 400 .88rem var(--f-body); color: var(--muted); letter-spacing: 0; text-transform: none }
+#num-hint { font-weight: 400 }
