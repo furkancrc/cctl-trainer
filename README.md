@@ -5,7 +5,7 @@ En ligne sur https://cctl.ciraci.fr
 
 - **Modes** : apprendre par paquets (5 à 20 cartes), cartes recto verso, points faibles, examen blanc noté sur 20, sprint de 5 minutes.
 - **Mixte** : coche plusieurs paquets pour les réviser ensemble.
-- **Questions** : importées en JSON (collées ou en fichiers). La page « Générer avec Claude » donne le prompt qui fait produire ce JSON à Claude à partir de tes prosits retour, d'une copie corrigée, d'un cours ou d'une liste de questions.
+- **Questions** : importées en JSON (collées ou en fichiers). La page « Générer avec Claude » donne le prompt qui fait produire ce JSON à Claude à partir d'une copie de CCTL corrigée (traduite en français si elle est en anglais), de prosits retour, d'un cours ou d'une liste de questions.
 - **Données** : tout reste dans le navigateur (IndexedDB pour les paquets, localStorage pour la progression). Aucun serveur applicatif, aucun compte.
 
 ## Format `cctl-trainer/v1`

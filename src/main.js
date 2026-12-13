@@ -79,9 +79,9 @@ function viewHome() {
   if (!decks.length) {
     $app.innerHTML = nav("") + `
     <section class="hero">
-      <span class="eyebrow">Entraînement aux QCM</span>
-      <h1>Révise tes QCM par paquets, jusqu'à tout avoir juste.</h1>
-      <p class="lead">Importe tes questions au format JSON. Claude peut les écrire pour toi à partir de tes prosits retour, d'une copie corrigée, d'un cours ou d'une liste de questions.</p>
+      <span class="eyebrow">Entraînement aux CCTL</span>
+      <h1>Révise tes CCTL passés par paquets, jusqu'à tout avoir juste.</h1>
+      <p class="lead">Donne ta copie de CCTL corrigée à Claude avec le prompt du site : il en tire un JSON en français, même si le CCTL est en anglais, et tu l'importes ici. Il peut aussi écrire des questions à partir de tes prosits retour ou d'un cours.</p>
       <div class="actions">
         <a class="btn primary" href="#generer">Générer un paquet avec Claude</a>
         <a class="btn" href="#importer">Importer un JSON</a>
@@ -90,7 +90,7 @@ function viewHome() {
     </section>
     <ol class="steps">
       <li><b>Copie le prompt</b><span>Dans « Générer avec Claude », choisis ta source et copie le prompt.</span></li>
-      <li><b>Donne-le à Claude</b><span>Joins tes prosits, ton PDF ou tes captures, colle le prompt, récupère le JSON.</span></li>
+      <li><b>Donne-le à Claude</b><span>Joins ta copie de CCTL (ou tes prosits), colle le prompt, récupère le JSON.</span></li>
       <li><b>Importe et révise</b><span>Colle le JSON dans « Importer ». Tes paquets restent dans ce navigateur.</span></li>
     </ol>
     ${state.storageOk ? "" : `<p class="fb ko">Ce navigateur bloque le stockage local : les paquets importés seront perdus en fermant la page.</p>`}`;
@@ -263,13 +263,13 @@ function viewImport() {
 
 /* ---------- prompt ---------- */
 function viewPrompt() {
-  const st = { source: "prosit", count: 100, title: "" };
+  const st = { source: "copie", count: 100, title: "" };
   $app.innerHTML = nav("generer") + `
   <section class="block">
     <h1 class="h1s">Générer un paquet avec Claude</h1>
     <ol class="steps compact">
       <li><b>Choisis ta source</b><span>et copie le prompt ci-dessous.</span></li>
-      <li><b>Ouvre Claude</b><span>joins tes prosits, ton PDF ou tes captures, colle le prompt, envoie.</span></li>
+      <li><b>Ouvre Claude</b><span>joins ta copie de CCTL, tes prosits ou ton cours, colle le prompt, envoie.</span></li>
       <li><b>Copie le bloc JSON</b><span>et colle-le dans <a href="#importer">Importer</a>.</span></li>
     </ol>
     <div class="sources" role="radiogroup" aria-label="Source des questions">
@@ -293,7 +293,7 @@ function viewPrompt() {
     const blocks = Math.ceil(st.count / BLOCK_SIZE);
     document.getElementById("tips").textContent = (counted
       ? `Claude écrira ${st.count} questions${blocks > 1 ? ` en ${blocks} blocs de ${BLOCK_SIZE} au plus` : ""}. Joins tous tes ${st.source === "prosit" ? "prosits retour" : "documents"} au même message. `
-      : "Pour une copie longue, envoie un PDF par message. ")
+      : "Une copie de CCTL par message, c'est le plus fiable : un paquet par CCTL. Les CCTL en anglais sont traduits en français. ")
       + "Si Claude s'arrête en route, écris « continue ». Colle ensuite toute la réponse dans Importer, ou chaque réponse l'une après l'autre dans la même zone : les blocs « (1/2) », « (2/2) » sont réunis en un seul paquet.";
     $app.querySelectorAll("[data-src]").forEach(b => b.setAttribute("aria-checked", b.dataset.src === st.source));
   };

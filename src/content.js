@@ -88,6 +88,20 @@ const EXAMPLE_OUT = JSON.stringify({
 export const BLOCK_SIZE = 50;
 
 export const SOURCES = {
+  copie: {
+    label: "Copie de CCTL corrigée",
+    hint: "Ta copie de CCTL (ou tout QCM corrigé) en PDF ou en captures, même en anglais.",
+    task: `Le ou les documents joints sont des copies corrigées de CCTL (QCM d'examen) : pour chaque question, l'énoncé, les propositions A, B, C…, la colonne « Réponse attendue » (la correction) et la colonne « Réponse saisie » (ce que le candidat a coché).
+- Recopie CHAQUE question, dans l'ordre, sans en inventer ni en oublier, avec toutes ses propositions dans leur ordre d'origine.
+- La bonne réponse est celle de la colonne « Réponse attendue », jamais celle de « Réponse saisie ».
+- Reprends « réponse unique » ou « réponses multiples » dans "type".
+- Question d'association (« Élément à associer » / « Réponse attendue ») : transforme-la en une question à réponse unique par élément à associer, dans l'ordre. Énoncé : la consigne adaptée à l'élément (« Quelle est la mission principale du RSSI ? »). Propositions : toutes les descriptions de la colonne « Réponse attendue », dans l'ordre du tableau. "id" : q4a, q4b… pour la question 4. Tag « association ».
+- Explication : reprends le commentaire du correcteur s'il existe, sinon écris une explication courte qui justifie la bonne réponse.
+- Si une correction officielle est manifestement fausse, mets la vraie bonne réponse dans "answers" et commence "explanation" par « Correction officielle contestée : » suivi de la réponse officielle et de la raison.
+- Corrige les fautes de frappe évidentes de l'énoncé, mais garde telles quelles celles des propositions fausses (elles peuvent être un piège).
+- Ne recopie jamais le nom du candidat, ses notes ni ses réponses.
+- "deck.title" : la matière et « CCTL », sans le préfixe de langue (« EN - S.I. - Système d'information (CCTL) » devient « S.I. · Système d'information · CCTL »). "deck.subject" : la matière.`
+  },
   prosit: {
     label: "Prosits retour (CESI)",
     hint: "Tes prosits retour en PDF : Claude écrit les questions à partir du cours qu'ils contiennent.",
@@ -102,16 +116,6 @@ export const SOURCES = {
 - Pas deux questions qui testent la même chose.
 - "tags" : le numéro du prosit d'où vient la notion (« Prosit 5 ») puis la notion (« DMZ »).
 - Chaque "explanation" justifie la bonne réponse et dit pourquoi le piège principal est faux.`
-  },
-  copie: {
-    label: "Copie de QCM corrigée",
-    hint: "Ta copie ou un sujet avec sa correction, en PDF ou en captures.",
-    task: `Le ou les documents joints contiennent des QCM avec leur correction (par exemple une copie d'examen corrigée).
-- Recopie CHAQUE question, dans l'ordre, sans en inventer ni en oublier, avec toutes ses propositions dans leur ordre d'origine.
-- La bonne réponse est celle de la correction (« réponse attendue », case cochée dans la colonne de correction), pas forcément celle cochée par le candidat.
-- Si le document indique « réponse unique » ou « réponses multiples », reprends-le dans "type".
-- Reprends le commentaire du correcteur dans "explanation" s'il existe, sinon écris une explication courte.
-- Si une correction officielle est manifestement fausse, mets la vraie bonne réponse dans "answers" et commence "explanation" par « Correction officielle contestée : ».`
   },
   cours: {
     label: "Cours ou notes",
@@ -132,8 +136,8 @@ export const SOURCES = {
   }
 };
 
-export function buildPrompt({ source = "prosit", count = 100, title = "" }) {
-  const s = SOURCES[source] || SOURCES.prosit;
+export function buildPrompt({ source = "copie", count = 100, title = "" }) {
+  const s = SOURCES[source] || SOURCES.copie;
   const task = s.task.replace("{N}", String(count));
   const blocks = Math.ceil(count / BLOCK_SIZE);
   const split = s.counted
@@ -152,15 +156,16 @@ ${FORMAT_SPEC}
 
 RÈGLES
 1. "format" vaut toujours "cctl-trainer/v1".${title ? `\n2. "deck.title" vaut "${title}".` : `\n2. "deck.title" : un titre court et précis (matière + chapitre, nom de l'épreuve ou du bloc de prosits).`}
-3. "answers" liste les index des bonnes réponses en partant de 0 : A = 0, B = 1, C = 2, D = 3, E = 4.
-4. "type" vaut "single" s'il y a une seule bonne réponse, "multiple" sinon.
-5. Formules en LaTeX entre $…$ (ou $$…$$ pour une formule seule). Dans le JSON, double chaque antislash : "$\\\\frac{1}{2}$".
-6. Code sur plusieurs lignes : entre \`\`\` placés sur leurs propres lignes, avec \\n pour les retours à la ligne et l'indentation d'origine. Code court dans une phrase : \`x = 1\`.
-7. Tableau : en Markdown (| a | b |). Figure ou graphe : décris-le précisément dans l'énoncé (liste des sommets et arêtes avec poids, valeurs lues sur la courbe) au lieu de l'omettre.
-8. "id" unique par question : q1, q2, q3…
-9. ${split}
-10. Si ta réponse va être coupée par sa longueur, termine proprement le bloc en cours, puis écris seulement : « Écris continue pour la suite. » Quand on t'écrit « continue », reprends au bloc suivant sans répéter les questions déjà écrites.
-11. Avant de répondre, vérifie : JSON valide, chaque index de "answers" existe dans "choices", aucune question oubliée${s.counted ? `, exactement ${count} questions au total` : ""}.
+3. Tout le paquet est en français. Si le document est en anglais (ou dans une autre langue), traduis énoncés, propositions et explications en français correct et naturel. Garde tels quels les commandes, le code, les noms de cmdlets, de paramètres, de produits et les sigles (DNS, GPO, SIEM). Pour un terme technique, utilise le terme français courant et ajoute l'anglais entre parenthèses quand il aide à le reconnaître : « enregistrement SRV (SRV record) », « Lecture et exécution (Read & Execute) ».
+4. "answers" liste les index des bonnes réponses en partant de 0 : A = 0, B = 1, C = 2, D = 3, E = 4.
+5. "type" vaut "single" s'il y a une seule bonne réponse, "multiple" sinon.
+6. Formules en LaTeX entre $…$ (ou $$…$$ pour une formule seule). Dans le JSON, double chaque antislash : "$\\\\frac{1}{2}$".
+7. Code sur plusieurs lignes : entre \`\`\` placés sur leurs propres lignes, avec \\n pour les retours à la ligne et l'indentation d'origine. Code court dans une phrase : \`x = 1\`.
+8. Tableau : en Markdown (| a | b |). Figure ou graphe : décris-le précisément dans l'énoncé (liste des sommets et arêtes avec poids, valeurs lues sur la courbe) au lieu de l'omettre.
+9. "id" unique par question : q1, q2, q3… (q4a, q4b… pour une association découpée).
+10. ${split}
+11. Si ta réponse va être coupée par sa longueur, termine proprement le bloc en cours, puis écris seulement : « Écris continue pour la suite. » Quand on t'écrit « continue », reprends au bloc suivant sans répéter les questions déjà écrites.
+12. Avant de répondre, vérifie : JSON valide, chaque index de "answers" existe dans "choices", aucune question oubliée${s.counted ? `, exactement ${count} questions au total` : ""}.
 
 EXEMPLE DE SORTIE
 \`\`\`json
