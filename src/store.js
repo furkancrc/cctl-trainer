@@ -30,6 +30,15 @@ export const state = {
   stats: load("cctl.stats.v1", {})
 };
 
+/* Conservation : 14 jours après la dernière visite. Chaque visite repousse l'échéance. */
+export const KEEP_DAYS = 14;
+const TTL = KEEP_DAYS * 864e5;
+
+// Demande au navigateur de ne pas effacer ces données quand il manque de place.
+export async function askPersist() {
+  try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch { /* non pris en charge */ }
+}
+
 export async function loadDecks() {
   try {
     const all = await tx("readonly", s => s.getAll());
@@ -38,11 +47,20 @@ export async function loadDecks() {
     state.storageOk = false;
     state.decks = [];
   }
+  // Paquets inutilisés depuis plus de 14 jours : supprimés avec leur progression.
+  const used = load("cctl.used.v1", {}), now = Date.now();
+  for (const d of [...state.decks]) {
+    if (used[d.id] && now - used[d.id] > TTL) { try { await deleteDeck(d.id); } catch { /* ignoré */ } delete used[d.id]; }
+  }
+  for (const d of state.decks) used[d.id] = now;
+  for (const id of Object.keys(used)) if (!state.decks.some(d => d.id === id)) delete used[id];
+  save("cctl.used.v1", used);
   const ids = new Set(state.decks.map(d => d.id));
   state.settings.selected = state.settings.selected.filter(id => ids.has(id));
 }
 export async function putDeck(deck) {
   if (state.storageOk) await tx("readwrite", s => s.put(deck));
+  const used = load("cctl.used.v1", {}); used[deck.id] = Date.now(); save("cctl.used.v1", used);
   state.decks = state.decks.filter(d => d.id !== deck.id).concat(deck).sort((a, b) => a.title.localeCompare(b.title, "fr"));
 }
 export async function deleteDeck(id) {
@@ -65,3 +83,19 @@ export function record(key, ok) {
 export function resetStats() { state.stats = {}; saveStats(); }
 export const loadBest = k => load("cctl.best." + k, 0);
 export const saveBest = (k, v) => save("cctl.best." + k, v);
+
+/* Brouillon de la page « Ajouter un paquet » (réglages et fichier pas encore ajouté), gardé 14 jours. */
+const DRAFT = "cctl.draft.v1";
+export function loadDraft() {
+  const d = load(DRAFT, null);
+  if (!d || Date.now() - d.at > TTL) { try { localStorage.removeItem(DRAFT); } catch { /* */ } return {}; }
+  return d.data || {};
+}
+export function saveDraft(patch) {
+  const data = Object.assign(loadDraft(), patch);
+  try { localStorage.setItem(DRAFT, JSON.stringify({ at: Date.now(), data })); }
+  catch { // trop gros pour localStorage : on garde au moins les réglages
+    delete data.sources;
+    try { localStorage.setItem(DRAFT, JSON.stringify({ at: Date.now(), data })); } catch { /* */ }
+  }
+}

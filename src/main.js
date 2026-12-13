@@ -1,5 +1,5 @@
 import "./style.css";
-import { state, loadDecks, putDeck, deleteDeck, saveSettings, record, resetStats, loadBest, saveBest } from "./store.js";
+import { state, loadDecks, putDeck, deleteDeck, saveSettings, record, resetStats, loadBest, saveBest, askPersist, loadDraft, saveDraft, KEEP_DAYS } from "./store.js";
 import { parseText, splitDecks, mergeParts, normalizeDeck, exportDeck } from "./format.js";
 import { rich, esc, img, line } from "./render.js";
 import { EXAMPLE_DECK, SOURCES, BLOCK_SIZE, buildPrompt } from "./content.js";
@@ -157,7 +157,7 @@ function viewHome() {
     <label class="chk"><input type="checkbox" id="o-opts" ${S.shuffleOpts ? "checked" : ""}> Propositions mélangées</label>
     <label class="chk"><input type="checkbox" id="o-strict" ${S.strict ? "checked" : ""}> Carte ratée : 2 bonnes réponses d'affilée</label>
   </fieldset>
-  <div class="foot"><span>Tes paquets et ta progression restent dans ce navigateur.</span>
+  <div class="foot"><span>Tes paquets restent ${KEEP_DAYS} jours dans ce navigateur après ta dernière visite.</span>
     <button class="btn small ghost" id="reset">Remettre la progression à zéro</button></div>
   <div class="fb ko" id="reset-box" hidden><span>Effacer la progression de tous les paquets ? Les paquets sont conservés.</span>
     <div class="actions"><button class="btn small danger" id="reset-yes">Effacer</button><button class="btn small ghost" id="reset-no">Annuler</button></div></div>`;
@@ -232,7 +232,9 @@ const KINDS = {
 };
 
 function viewAdd() {
-  const st = { source: "copie", count: 100, extra: 0, title: "" };
+  const draft = loadDraft();
+  const st = Object.assign({ source: "copie", count: 100, extra: 0, title: "" }, draft.st);
+  if (!SOURCES[st.source]) st.source = "copie";
   $app.innerHTML = nav("ajouter") + `
   <section class="block">
     <h1 class="h1s">Ajouter un paquet</h1>
@@ -246,7 +248,7 @@ function viewAdd() {
       </div>
       <div class="row wrapf" id="opts">
         <div class="field" id="num-wrap"></div>
-        <label class="field grow">Nom du paquet (facultatif) <input type="text" id="title" placeholder="Claude le choisit si tu le laisses vide"></label>
+        <label class="field grow">Nom du paquet (facultatif) <input type="text" id="title" value="${esc(st.title)}" placeholder="Claude le choisit si tu le laisses vide"></label>
       </div>
     </li>
     <li class="wstep">
@@ -278,6 +280,7 @@ function viewAdd() {
   const paint = () => {
     const src = SOURCES[st.source], kind = KINDS[st.source];
     out.textContent = buildPrompt(st);
+    saveDraft({ st });
     renderNum();
     $app.querySelectorAll("[data-src]").forEach(b => b.setAttribute("aria-checked", b.dataset.src === st.source));
     const tips = [
@@ -331,8 +334,9 @@ function viewAdd() {
   /* étape 3 */
   const ta = document.getElementById("json-in"), report = document.getElementById("report");
   let pending = [];
-  const analyse = sources => {
-    pending = []; let html = "";
+  const analyse = (sources, restored = false) => {
+    saveDraft({ sources });
+    pending = []; let html = restored ? `<div class="fb neutral"><span>Repris de ta dernière visite. <button class="link" id="forget" type="button" style="background:none;border:0;padding:0;font:inherit">Effacer</button></span></div>` : "";
     const items = [];
     for (const src of sources) {
       let raws;
@@ -360,10 +364,13 @@ function viewAdd() {
     });
     if (pending.length) html += `<div class="actions"><button class="btn primary big" id="do-import">Ajouter ${pending.length > 1 ? `ces ${pending.length} paquets` : "ce paquet"} et réviser</button></div>`;
     report.innerHTML = html;
+    const fg = document.getElementById("forget");
+    if (fg) fg.onclick = () => { saveDraft({ sources: null }); pending = []; ta.value = ""; report.innerHTML = ""; };
     const btn = document.getElementById("do-import");
     if (btn) btn.onclick = async () => {
       try {
         for (const d of pending) await putDeck(d);
+        saveDraft({ sources: null });
         // Le paquet ajouté devient la sélection, pour réviser tout de suite.
         S.selected = pending.map(d => d.id); saveSettings();
         toast(`${plural(pending.length, "paquet")} ajouté${pending.length > 1 ? "s" : ""}`);
@@ -385,6 +392,12 @@ function viewAdd() {
   };
   const readFiles = async files => analyse(await Promise.all([...files].map(async f => ({ name: f.name, text: await f.text() }))));
   document.getElementById("file-in").onchange = e => readFiles(e.target.files);
+  // Fichier ou réponse déposé lors d'une visite précédente et pas encore ajouté
+  if (draft.sources?.length) {
+    const pasted = draft.sources.find(x => x.name === "Réponse collée");
+    if (pasted) { ta.value = pasted.text; ta.closest("details").open = true; }
+    analyse(draft.sources, true);
+  }
   for (const zone of [document.getElementById("drop"), ta]) {
     zone.ondragover = e => { e.preventDefault(); zone.classList.add("over"); };
     zone.ondragleave = () => zone.classList.remove("over");
@@ -677,4 +690,5 @@ function sprintEnd() {
 }
 
 /* ---------- démarrage ---------- */
+askPersist();
 loadDecks().then(route);
