@@ -1,7 +1,7 @@
 /* Éditorial noir et blanc : grandes capitales serrées, filets de 1 px, étiquettes mono, boutons pilule. */
 :root {
   --bg: #ecebe7; --surface: #ecebe7; --sunk: #e1e0db; --fg: #0c0c0c; --muted: #6c6b67;
-  --line: #0c0c0c; --soft: rgba(12, 12, 12, .16);
+  --line: #0c0c0c; --soft: rgba(12, 12, 12, .3); --panel: #f4f3f0; --edge: rgba(12, 12, 12, .55);
   --accent: #0c0c0c; --accent-soft: #dcdbd6; --on-accent: #ecebe7;
   --ok: #2c7a4b; --ok-soft: rgba(44, 122, 75, .12); --ko: #c0392b; --ko-soft: rgba(192, 57, 43, .1); --warn: #9a5b00;
   --code-bg: #e3e2dd; --scan: #ffffff;
@@ -12,7 +12,7 @@
 }
 [data-theme="dark"] {
     --bg: #0c0c0c; --surface: #0c0c0c; --sunk: #191918; --fg: #ecebe7; --muted: #8f8e8a;
-    --line: #ecebe7; --soft: rgba(236, 235, 231, .18);
+    --line: #ecebe7; --soft: rgba(236, 235, 231, .26); --panel: #151514; --edge: rgba(236, 235, 231, .45);
     --accent: #ecebe7; --accent-soft: #232322; --on-accent: #0c0c0c;
     --ok: #5cc98a; --ok-soft: rgba(92, 201, 138, .12); --ko: #ff7b6b; --ko-soft: rgba(255, 123, 107, .1); --warn: #f2b85b;
     --code-bg: #171716; --scan: #f4f3ef; color-scheme: dark;
@@ -272,3 +272,49 @@ th { font-family: var(--f-mono); font-size: .95rem; text-transform: uppercase; c
 @media (pointer: coarse) { .kbd { display: none } }
 .card .meta:empty { display: none }
 .flipbar .btn, #zone .btn.primary { font-size: 1.05rem; padding: 12px 24px }
+
+/* ---------- Délimitations : chaque bloc dans un cadre ---------- */
+.wstep, .decks, .modes, .settings, .card, .stats, .review { background: var(--panel); border: 1px solid var(--edge) }
+.wstep { padding: 0 24px 24px; gap: 20px }
+.whead { margin-inline: -24px; padding: 16px 24px 14px; border-bottom: 1px solid var(--edge); background: var(--bg) }
+.wizard { gap: 32px }
+.sources { border: 1px solid var(--edge); border-right: 0; border-bottom: 0 }
+.source { border-right: 1px solid var(--edge); border-bottom: 1px solid var(--edge) }
+.field input { border: 1px solid var(--edge); padding: 10px 12px; background: var(--bg) }
+.field input:focus { border-width: 1px; padding-bottom: 10px; border-color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg) }
+.count-in { padding-inline: 6px !important }
+.seg { border-color: var(--edge) }
+.seg button + button { border-left-color: var(--edge) }
+.howto { border: 1px solid var(--edge); background: var(--bg) }
+.howto li { padding: 10px 14px; border-bottom-color: var(--soft) }
+.howto li:last-child { border-bottom: 0 }
+.promptbox { border-top: 0; padding-top: 0 }
+.drop { border: 1.5px dashed var(--edge); background: var(--bg) }
+details.pastebox, details.promptbox { border-top: 1px solid var(--soft); padding-top: 14px }
+
+.decks { padding: 0 18px }
+.deckrow:last-child { border-bottom: 0 }
+.modes { padding: 0 18px }
+.mode:last-child { border-bottom: 0 }
+.settings { padding: 16px 18px 18px; border-top: 1px solid var(--edge) }
+legend { float: none; width: auto; padding: 0 8px; margin: 0 0 0 -8px; background: var(--panel) }
+.shead { border-bottom: 0; padding-bottom: 0 }
+
+.card { padding: 24px; gap: 22px }
+.opts { border: 1px solid var(--edge); background: var(--bg) }
+.opt { padding: 16px 14px; border-bottom-color: var(--soft) }
+.opt:last-child { border-bottom: 0 }
+.opt:hover:not(:disabled) { padding-left: 20px }
+.opt.sel, .opt.right, .opt.wrong, .opt.missed { padding-left: 20px }
+.stats { border-top: 1px solid var(--edge) }
+.stat { padding: 14px 18px }
+.stat + .stat { padding-left: 18px }
+.stat { border-right-color: var(--edge) }
+.review { border-top: 1px solid var(--edge); padding: 0 14px }
+.review button:last-child { border-bottom: 0 }
+.sbar { border-bottom-color: var(--edge) }
+.topbar { border-bottom-color: var(--edge) }
+@media (max-width: 560px) {
+  .wstep { padding: 0 14px 18px } .whead { margin-inline: -14px; padding-inline: 14px }
+  .card { padding: 16px } .decks, .modes { padding: 0 12px }
+}
