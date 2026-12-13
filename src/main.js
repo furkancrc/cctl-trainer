@@ -60,14 +60,13 @@ function nav(active) {
   const link = (h, label) => `<a href="#${h}" class="${active === h ? "on" : ""}">${label}</a>`;
   return `<header class="topbar">
     <a href="#" class="brand"><span class="logo" aria-hidden="true">A<span>B</span>C</span>CCTL Trainer</a>
-    <nav>${link("", "Mes paquets")}${link("importer", "Importer")}${link("generer", "Générer avec Claude")}</nav>
+    <nav>${link("", "Mes paquets")}${link("ajouter", "+ Ajouter un paquet")}</nav>
   </header>`;
 }
 function route() {
   stopAll();
   const h = location.hash.replace(/^#\/?/, "");
-  if (h === "importer") viewImport();
-  else if (h === "generer") viewPrompt();
+  if (["ajouter", "importer", "generer"].includes(h)) viewAdd();
   else viewHome();
   window.scrollTo(0, 0);
 }
@@ -81,17 +80,16 @@ function viewHome() {
     <section class="hero">
       <span class="eyebrow">Entraînement aux CCTL</span>
       <h1>Révise tes CCTL passés par paquets, jusqu'à tout avoir juste.</h1>
-      <p class="lead">Donne ta copie de CCTL corrigée à Claude avec le prompt du site : il en tire un JSON en français, même si le CCTL est en anglais, et tu l'importes ici. Il peut aussi écrire des questions à partir de tes prosits retour ou d'un cours.</p>
+      <p class="lead">Ajoute ta copie de CCTL corrigée : Claude la transforme en questions, en français même si elle est en anglais. Tu révises ensuite par paquets jusqu'à tout avoir juste.</p>
       <div class="actions">
-        <a class="btn primary" href="#generer">Générer un paquet avec Claude</a>
-        <a class="btn" href="#importer">Importer un JSON</a>
-        <button class="btn ghost" id="example">Essayer le paquet d'exemple</button>
+        <a class="btn primary big" href="#ajouter">Ajouter mon premier CCTL</a>
+        <button class="btn ghost" id="example">Essayer avec un paquet d'exemple</button>
       </div>
     </section>
     <ol class="steps">
-      <li><b>Copie le prompt</b><span>Dans « Générer avec Claude », choisis ta source et copie le prompt.</span></li>
-      <li><b>Donne-le à Claude</b><span>Joins ta copie de CCTL (ou tes prosits), colle le prompt, récupère le JSON.</span></li>
-      <li><b>Importe et révise</b><span>Colle le JSON dans « Importer ». Tes paquets restent dans ce navigateur.</span></li>
+      <li><b>Choisis ton document</b><span>Copie de CCTL corrigée, prosits retour ou cours.</span></li>
+      <li><b>Un clic vers Claude</b><span>Le site copie le prompt et ouvre Claude : tu joins ton PDF et tu envoies.</span></li>
+      <li><b>Colle sa réponse</b><span>Le paquet est vérifié et ajouté. Il reste dans ce navigateur.</span></li>
     </ol>
     ${state.storageOk ? "" : `<p class="fb ko">Ce navigateur bloque le stockage local : les paquets importés seront perdus en fermant la page.</p>`}`;
     document.getElementById("example").onclick = importExample;
@@ -128,7 +126,7 @@ function viewHome() {
   <section class="block">
     <div class="row"><h2>Mes paquets</h2><span class="spacer"></span>
       <button class="btn small ghost" id="all">${sel.size === decks.length ? "Tout désélectionner" : "Tout sélectionner"}</button>
-      <a class="btn small" href="#importer">+ Importer</a></div>
+      <a class="btn small primary" href="#ajouter">+ Ajouter un paquet</a></div>
     <p class="muted small">Coche un paquet pour le réviser seul, ou plusieurs pour un entraînement mixte.</p>
     <ul class="decks">${decks.map(row).join("")}</ul>
   </section>
@@ -192,22 +190,94 @@ async function importExample() {
   location.hash = ""; viewHome();
 }
 
-/* ---------- import ---------- */
-function viewImport() {
-  $app.innerHTML = nav("importer") + `
+/* ---------- ajouter un paquet : 3 étapes sur une seule page ---------- */
+const CLAUDE_URL = "https://claude.ai/new";
+const KINDS = {
+  copie: { icon: "✓", what: "ta copie de CCTL corrigée", attach: "ton PDF de CCTL (ou des captures)" },
+  prosit: { icon: "P", what: "tes prosits retour", attach: "tous tes prosits retour en PDF" },
+  cours: { icon: "C", what: "ton cours ou tes notes", attach: "ton cours, tes slides ou tes notes" },
+  texte: { icon: "T", what: "des questions en texte", attach: "rien : colle tes questions à la place de [colle tes questions ici]" }
+};
+
+function viewAdd() {
+  const st = { source: "copie", count: 100, title: "", copied: false };
+  $app.innerHTML = nav("ajouter") + `
   <section class="block">
-    <h1 class="h1s">Importer des questions</h1>
-    <p class="muted">Colle le JSON renvoyé par Claude, ou dépose un ou plusieurs fichiers <code>.json</code>. Pas encore de JSON ? <a href="#generer">Génère-le avec Claude</a>.</p>
-    <label for="json-in" class="eyebrow">JSON</label>
-    <textarea id="json-in" spellcheck="false" placeholder='{"format": "cctl-trainer/v1", "deck": {"title": "…"}, "questions": [ … ]}'></textarea>
-    <div class="drop" id="drop" tabindex="0">Dépose des fichiers .json ici ou <label class="link" for="file-in">choisis-les</label>
-      <input type="file" id="file-in" accept=".json,application/json" multiple hidden></div>
-    <div class="actions"><button class="btn primary" id="check">Vérifier</button><span class="muted small">Rien n'est envoyé à un serveur : tout reste dans ton navigateur.</span></div>
-    <div id="report"></div>
-  </section>`;
+    <h1 class="h1s">Ajouter un paquet</h1>
+    <p class="muted">Claude transforme ton document en questions, tu colles sa réponse ici. Ça prend une minute.</p>
+  </section>
+  <ol class="wizard">
+    <li class="wstep">
+      <div class="whead"><span class="wnum">1</span><h2>Qu'est-ce que tu as ?</h2></div>
+      <div class="sources" role="radiogroup" aria-label="Ce que tu donnes à Claude">
+        ${Object.entries(SOURCES).map(([k, s]) => `<button role="radio" class="source" data-src="${k}" aria-checked="${k === st.source}"><b>${s.label}</b><span>${s.hint}</span></button>`).join("")}
+      </div>
+      <div class="row wrapf" id="opts">
+        <label class="field" id="count-wrap">Nombre de questions <input type="number" id="count" min="5" max="300" step="5" value="100"></label>
+        <label class="field grow">Nom du paquet (facultatif) <input type="text" id="title" placeholder="Claude le choisit si tu le laisses vide"></label>
+      </div>
+    </li>
+    <li class="wstep">
+      <div class="whead"><span class="wnum">2</span><h2>Donne-le à Claude</h2></div>
+      <div class="go-claude">
+        <button class="btn primary big" id="go">Copier le prompt et ouvrir Claude</button>
+        <span class="muted small" id="go-state">Ouvre Claude dans un nouvel onglet avec le prompt prêt à coller.</span>
+      </div>
+      <ul class="howto" id="howto"></ul>
+      <details class="promptbox"><summary>Voir le prompt</summary>
+        <div class="row"><span class="spacer"></span><button class="btn small" id="copy" data-label="Copier seulement">Copier seulement</button></div>
+        <pre id="prompt" tabindex="0"></pre>
+      </details>
+    </li>
+    <li class="wstep">
+      <div class="whead"><span class="wnum">3</span><h2>Colle la réponse de Claude</h2></div>
+      <p class="muted small">Copie toute la réponse de Claude (le bouton « Copier » sous son message) et colle-la ici. Le paquet est vérifié tout de suite.</p>
+      <div class="row wrapf"><button class="btn" id="paste">Coller la réponse</button><span class="muted small">ou <label class="link" for="file-in">choisis un fichier .json</label></span>
+        <input type="file" id="file-in" accept=".json,application/json" multiple hidden></div>
+      <textarea id="json-in" spellcheck="false" placeholder="…ou colle la réponse ici avec Ctrl+V"></textarea>
+      <div id="report" aria-live="polite"></div>
+    </li>
+  </ol>`;
+
+  /* étapes 1 et 2 */
+  const out = document.getElementById("prompt");
+  const paint = () => {
+    const src = SOURCES[st.source], kind = KINDS[st.source];
+    out.textContent = buildPrompt(st);
+    document.getElementById("count-wrap").hidden = !src.counted;
+    $app.querySelectorAll("[data-src]").forEach(b => b.setAttribute("aria-checked", b.dataset.src === st.source));
+    const blocks = Math.ceil(st.count / BLOCK_SIZE);
+    const tips = [
+      `Dans Claude, joins ${kind.attach} avec le trombone (ou glisse le fichier).`,
+      "Colle le prompt dans le message (Ctrl+V) et envoie.",
+      src.counted && blocks > 1
+        ? `Claude écrit ${st.count} questions en ${blocks} morceaux. S'il s'arrête avant la fin, écris « continue ».`
+        : st.source === "copie" ? "Un CCTL par conversation. S'il est en anglais, Claude le traduit en français." : "S'il s'arrête avant la fin, écris « continue ».",
+      "Reviens ici pour l'étape 3."
+    ];
+    document.getElementById("howto").innerHTML = tips.map(t => `<li>${esc(t)}</li>`).join("");
+  };
+  $app.querySelectorAll("[data-src]").forEach(b => b.onclick = () => { st.source = b.dataset.src; paint(); });
+  document.getElementById("count").oninput = e => { st.count = Math.max(5, Math.min(300, Math.round(+e.target.value) || 100)); paint(); };
+  document.getElementById("title").oninput = e => { st.title = e.target.value.trim().replace(/"/g, "'"); paint(); };
+  const cp = document.getElementById("copy");
+  cp.onclick = () => copy(out.textContent, cp);
+  document.getElementById("go").onclick = async () => {
+    const win = window.open(CLAUDE_URL, "_blank", "noopener");
+    const state2 = document.getElementById("go-state");
+    try {
+      await navigator.clipboard.writeText(out.textContent);
+      state2.innerHTML = `<b class="okt">Prompt copié.</b> ${win ? "Claude est ouvert dans un nouvel onglet." : `<a href="${CLAUDE_URL}" target="_blank" rel="noopener">Ouvre Claude</a>.`}`;
+    } catch {
+      out.closest("details").open = true;
+      state2.innerHTML = `<b class="kot">Copie impossible ici :</b> sélectionne le prompt ci-dessous et copie-le (Ctrl+C).`;
+    }
+  };
+  paint();
+
+  /* étape 3 */
   const ta = document.getElementById("json-in"), report = document.getElementById("report");
   let pending = [];
-
   const analyse = sources => {
     pending = []; let html = "";
     const items = [];
@@ -218,91 +288,53 @@ function viewImport() {
         for (const msg of parsed.blockErrors || []) html += `<div class="fb ko"><b>${esc(src.name)}</b><span>${esc(msg)}</span></div>`;
         raws = splitDecks(parsed);
       }
-      catch (e) { html += `<div class="fb ko"><b>${esc(src.name)}</b><span>${esc(e.message)}</span></div>`; continue; }
+      catch (e) { html += `<div class="fb ko"><b>Ce n'est pas encore bon</b><span>${esc(e.message)}</span></div>`; continue; }
       raws.forEach((raw, k) => items.push({ raw, name: raws.length > 1 ? `${src.name} · paquet ${k + 1}` : src.name, file: src.name }));
     }
     // Les parties « (1/2) », « (2/2) » d'un même paquet sont réunies, même collées depuis plusieurs réponses.
-    {
-      mergeParts(items).forEach(({ raw, name, note, file }) => {
-        const { deck, errors, warnings } = normalizeDeck(raw, (file || name).replace(/\.json$/i, ""));
-        if (note) warnings.unshift(note);
-        if (!deck) {
-          html += `<div class="fb ko"><b>${esc(name)} : ${plural(errors.length, "erreur")}, rien n'est importé</b><ul>${errors.slice(0, 12).map(e => `<li>${esc(e)}</li>`).join("")}${errors.length > 12 ? `<li>… et ${errors.length - 12} autres</li>` : ""}</ul></div>`;
-          return;
-        }
-        const exists = state.decks.some(d => d.id === deck.id);
-        const multi = deck.questions.filter(q => q.type === "multiple").length;
-        pending.push(deck);
-        html += `<div class="fb ok"><b>${esc(deck.title)}</b><span>${plural(deck.questions.length, "question")} dont ${multi} à plusieurs réponses${exists ? " · remplacera le paquet identique déjà importé" : ""}</span>
-          ${warnings.length ? `<ul class="warn">${warnings.slice(0, 8).map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div>`;
-      });
-    }
-    if (pending.length) html += `<div class="actions"><button class="btn primary" id="do-import">Importer ${plural(pending.length, "paquet")}</button></div>`;
+    mergeParts(items).forEach(({ raw, name, note, file }) => {
+      const { deck, errors, warnings } = normalizeDeck(raw, (file || name).replace(/\.json$/i, ""));
+      if (note) warnings.unshift(note);
+      if (!deck) {
+        html += `<div class="fb ko"><b>${esc(name)} : ${plural(errors.length, "erreur")}, rien n'est ajouté</b><ul>${errors.slice(0, 12).map(e => `<li>${esc(e)}</li>`).join("")}${errors.length > 12 ? `<li>… et ${errors.length - 12} autres</li>` : ""}</ul></div>`;
+        return;
+      }
+      const exists = state.decks.some(d => d.id === deck.id);
+      const multi = deck.questions.filter(q => q.type === "multiple").length;
+      pending.push(deck);
+      html += `<div class="fb ok"><b>${esc(deck.title)}</b><span>${plural(deck.questions.length, "question")} dont ${multi} à plusieurs réponses${exists ? " · remplacera le paquet identique déjà ajouté" : ""}</span>
+        ${warnings.length ? `<ul class="warn">${warnings.slice(0, 8).map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div>`;
+    });
+    if (pending.length) html += `<div class="actions"><button class="btn primary big" id="do-import">Ajouter ${pending.length > 1 ? `ces ${pending.length} paquets` : "ce paquet"} et réviser</button></div>`;
     report.innerHTML = html;
     const btn = document.getElementById("do-import");
     if (btn) btn.onclick = async () => {
       try {
         for (const d of pending) await putDeck(d);
-        S.selected = [...new Set(S.selected.concat(pending.map(d => d.id)))]; saveSettings();
-        toast(`${plural(pending.length, "paquet")} importé${pending.length > 1 ? "s" : ""}`);
+        // Le paquet ajouté devient la sélection, pour réviser tout de suite.
+        S.selected = pending.map(d => d.id); saveSettings();
+        toast(`${plural(pending.length, "paquet")} ajouté${pending.length > 1 ? "s" : ""}`);
         location.hash = "";
       } catch (e) {
         report.insertAdjacentHTML("afterbegin", `<div class="fb ko">L'enregistrement a échoué (${esc(e.message || e)}). Le stockage du navigateur est peut-être plein ou bloqué.</div>`);
       }
     };
   };
-  document.getElementById("check").onclick = () => ta.value.trim() ? analyse([{ name: "Texte collé", text: ta.value }]) : (report.innerHTML = `<div class="fb ko">Colle d'abord le JSON dans la zone de texte.</div>`);
+  let t = null;
+  ta.oninput = () => { clearTimeout(t); t = setTimeout(() => ta.value.trim() ? analyse([{ name: "Réponse collée", text: ta.value }]) : (report.innerHTML = ""), 250); };
+  document.getElementById("paste").onclick = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) throw new Error("vide");
+      ta.value = ta.value.trim() ? ta.value + "\n\n" + text : text;
+      analyse([{ name: "Réponse collée", text: ta.value }]);
+    } catch { ta.focus(); report.innerHTML = `<div class="fb neutral">Colle la réponse dans la zone ci-dessous avec Ctrl+V.</div>`; }
+  };
   const readFiles = async files => analyse(await Promise.all([...files].map(async f => ({ name: f.name, text: await f.text() }))));
   document.getElementById("file-in").onchange = e => readFiles(e.target.files);
-  const drop = document.getElementById("drop");
-  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
-  drop.ondragleave = () => drop.classList.remove("over");
-  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); readFiles(e.dataTransfer.files); };
-  ta.focus();
-}
-
-/* ---------- prompt ---------- */
-function viewPrompt() {
-  const st = { source: "copie", count: 100, title: "" };
-  $app.innerHTML = nav("generer") + `
-  <section class="block">
-    <h1 class="h1s">Générer un paquet avec Claude</h1>
-    <ol class="steps compact">
-      <li><b>Choisis ta source</b><span>et copie le prompt ci-dessous.</span></li>
-      <li><b>Ouvre Claude</b><span>joins ta copie de CCTL, tes prosits ou ton cours, colle le prompt, envoie.</span></li>
-      <li><b>Copie le bloc JSON</b><span>et colle-le dans <a href="#importer">Importer</a>.</span></li>
-    </ol>
-    <div class="sources" role="radiogroup" aria-label="Source des questions">
-      ${Object.entries(SOURCES).map(([k, s]) => `<button role="radio" class="source" data-src="${k}" aria-checked="${k === st.source}"><b>${s.label}</b><span>${s.hint}</span></button>`).join("")}
-    </div>
-    <div class="row wrapf">
-      <label class="field" id="count-wrap">Nombre de questions <input type="number" id="count" min="5" max="300" step="5" value="100"></label>
-      <label class="field grow">Titre du paquet (facultatif) <input type="text" id="title" placeholder="ex. S.I · Sécurité et administration"></label>
-    </div>
-    <div class="promptbox">
-      <div class="row"><span class="eyebrow">Prompt</span><span class="spacer"></span><button class="btn primary small" id="copy" data-label="Copier le prompt">Copier le prompt</button></div>
-      <pre id="prompt" tabindex="0"></pre>
-    </div>
-    <p class="muted small" id="tips"></p>
-  </section>`;
-  const out = document.getElementById("prompt");
-  const paint = () => {
-    out.textContent = buildPrompt(st);
-    const counted = !!SOURCES[st.source].counted;
-    document.getElementById("count-wrap").hidden = !counted;
-    const blocks = Math.ceil(st.count / BLOCK_SIZE);
-    document.getElementById("tips").textContent = (counted
-      ? `Claude écrira ${st.count} questions${blocks > 1 ? ` en ${blocks} blocs de ${BLOCK_SIZE} au plus` : ""}. Joins tous tes ${st.source === "prosit" ? "prosits retour" : "documents"} au même message. `
-      : "Une copie de CCTL par message, c'est le plus fiable : un paquet par CCTL. Les CCTL en anglais sont traduits en français. ")
-      + "Si Claude s'arrête en route, écris « continue ». Colle ensuite toute la réponse dans Importer, ou chaque réponse l'une après l'autre dans la même zone : les blocs « (1/2) », « (2/2) » sont réunis en un seul paquet.";
-    $app.querySelectorAll("[data-src]").forEach(b => b.setAttribute("aria-checked", b.dataset.src === st.source));
-  };
-  $app.querySelectorAll("[data-src]").forEach(b => b.onclick = () => { st.source = b.dataset.src; paint(); });
-  document.getElementById("count").oninput = e => { st.count = Math.max(5, Math.min(300, Math.round(+e.target.value) || 100)); paint(); };
-  document.getElementById("title").oninput = e => { st.title = e.target.value.trim().replace(/"/g, "'"); paint(); };
-  const cp = document.getElementById("copy");
-  cp.onclick = () => copy(out.textContent, cp);
-  paint();
+  ta.ondragover = e => { e.preventDefault(); ta.classList.add("over"); };
+  ta.ondragleave = () => ta.classList.remove("over");
+  ta.ondrop = e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); ta.classList.remove("over"); readFiles(e.dataTransfer.files); };
 }
 
 /* ---------- carte ---------- */
