@@ -60,7 +60,7 @@ function nav(active) {
   const link = (h, label, cls = "") => `<a href="#${h}" class="${cls} ${active === h ? "on" : ""}">${label}</a>`;
   return `<header class="topbar">
     <a href="#" class="brand">CCTL Trainer<span class="logo" aria-hidden="true">QCM · <span>A</span>BCD</span></a>
-    <nav>${link("", "Mes paquets")}${link("ajouter", "Ajouter un paquet +", "cta")}</nav>
+    <nav>${link("", "Mes paquets")}${link("ajouter", "Ajouter un paquet +", "cta")}<button class="theme" id="theme" aria-label="Passer en mode ${document.documentElement.dataset.theme === "dark" ? "clair" : "sombre"}" title="Mode clair / sombre"></button></nav>
   </header>`;
 }
 function route() {
@@ -71,6 +71,16 @@ function route() {
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);
+/* Thème : sombre par défaut, le choix est gardé dans ce navigateur. */
+document.addEventListener("click", e => {
+  const b = e.target.closest("#theme");
+  if (!b) return;
+  const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("cctl-theme", t); } catch {}
+  b.setAttribute("aria-label", `Passer en mode ${t === "dark" ? "clair" : "sombre"}`);
+  document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#0c0c0c" : "#ecebe7";
+});
 
 /* ---------- accueil ---------- */
 function viewHome() {
@@ -231,7 +241,7 @@ function viewAdd() {
   </section>
   <ol class="wizard">
     <li class="wstep">
-      <div class="whead"><span class="wnum">(01)</span><h2>Qu'est-ce que tu as ?</h2></div>
+      <div class="whead"><span class="wnum">(01)</span><h2>Qu'est-ce que tu as&nbsp;?</h2></div>
       <div class="sources" role="radiogroup" aria-label="Ce que tu donnes à Claude">
         ${Object.entries(SOURCES).map(([k, s]) => `<button role="radio" class="source" data-src="${k}" aria-checked="${k === st.source}"><b>${s.label}</b><span>${s.hint}</span></button>`).join("")}
       </div>
