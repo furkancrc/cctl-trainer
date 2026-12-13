@@ -228,3 +228,10 @@ details.promptbox summary { cursor: pointer; font-weight: 600; color: var(--mute
 details.promptbox[open] summary { margin-bottom: 4px }
 .wstep textarea { min-height: 120px }
 textarea.over { border-color: var(--accent); background: var(--accent-soft) }
+.count-in { width: 90px !important }
+.drop.big { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 28px 16px; cursor: pointer; border-width: 2px }
+.drop.big b { color: var(--fg); font-size: 1rem }
+.drop.big:hover { border-color: var(--accent) }
+details.pastebox summary { cursor: pointer; color: var(--muted); font-size: .9rem; font-weight: 600 }
+details.pastebox[open] { display: flex; flex-direction: column; gap: 10px }
+.drop.big span { font: 400 .88rem var(--f-body); color: var(--muted); letter-spacing: 0; text-transform: none }

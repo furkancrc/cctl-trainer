@@ -87,9 +87,9 @@ function viewHome() {
       </div>
     </section>
     <ol class="steps">
-      <li><b>Choisis ton document</b><span>Copie de CCTL corrigée, prosits retour ou cours.</span></li>
+      <li><b>Choisis ton document</b><span>Copie de CCTL corrigée, prosits retour ou cours, et le nombre de questions voulu.</span></li>
       <li><b>Un clic vers Claude</b><span>Le site copie le prompt et ouvre Claude : tu joins ton PDF et tu envoies.</span></li>
-      <li><b>Colle sa réponse</b><span>Le paquet est vérifié et ajouté. Il reste dans ce navigateur.</span></li>
+      <li><b>Dépose son fichier</b><span>Claude te donne un fichier .json : dépose-le, le paquet est vérifié et ajouté.</span></li>
     </ol>
     ${state.storageOk ? "" : `<p class="fb ko">Ce navigateur bloque le stockage local : les paquets importés seront perdus en fermant la page.</p>`}`;
     document.getElementById("example").onclick = importExample;
@@ -191,7 +191,30 @@ async function importExample() {
 }
 
 /* ---------- ajouter un paquet : 3 étapes sur une seule page ---------- */
-const CLAUDE_URL = "https://claude.ai/new";
+const CLAUDE_WEB = "https://claude.ai/new";
+const CLAUDE_APP = "claude://claude.ai/new"; // lien « Nouvelle conversation » de l'app Claude (Windows, macOS)
+
+/**
+ * Ouvre l'app Claude si elle est installée, sinon claude.ai dans un nouvel onglet.
+ * Un site ne peut pas savoir si l'app est installée : on lance le lien claude:// et,
+ * si la page n'a pas perdu le focus au bout d'un moment, on ouvre la version web.
+ */
+function openClaude(done) {
+  const web = () => { const w = window.open(CLAUDE_WEB, "_blank"); if (w) w.opener = null; done(w ? "web" : "blocked"); };
+  if (matchMedia("(pointer: coarse)").matches) return web(); // téléphone : le lien web ouvre l'app s'il y en a une
+  let left = false;
+  const mark = () => { left = true; };
+  window.addEventListener("blur", mark);
+  document.addEventListener("visibilitychange", mark);
+  const a = document.createElement("a");
+  a.href = CLAUDE_APP; a.style.display = "none";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => {
+    window.removeEventListener("blur", mark);
+    document.removeEventListener("visibilitychange", mark);
+    left ? done("app") : web();
+  }, 1500);
+}
 const KINDS = {
   copie: { icon: "✓", what: "ta copie de CCTL corrigée", attach: "ton PDF de CCTL (ou des captures)" },
   prosit: { icon: "P", what: "tes prosits retour", attach: "tous tes prosits retour en PDF" },
@@ -204,7 +227,7 @@ function viewAdd() {
   $app.innerHTML = nav("ajouter") + `
   <section class="block">
     <h1 class="h1s">Ajouter un paquet</h1>
-    <p class="muted">Claude transforme ton document en questions, tu colles sa réponse ici. Ça prend une minute.</p>
+    <p class="muted">Claude transforme ton document en un fichier de questions, tu le déposes ici. Ça prend quelques minutes.</p>
   </section>
   <ol class="wizard">
     <li class="wstep">
@@ -213,7 +236,9 @@ function viewAdd() {
         ${Object.entries(SOURCES).map(([k, s]) => `<button role="radio" class="source" data-src="${k}" aria-checked="${k === st.source}"><b>${s.label}</b><span>${s.hint}</span></button>`).join("")}
       </div>
       <div class="row wrapf" id="opts">
-        <label class="field" id="count-wrap">Nombre de questions <input type="number" id="count" min="5" max="300" step="5" value="100"></label>
+        <div class="field" id="count-wrap"><span>Nombre de questions</span>
+          <span class="row"><span class="seg" id="count-seg">${[25, 50, 100, 150].map(n => `<button type="button" data-count="${n}" aria-pressed="${n === 100}">${n}</button>`).join("")}</span>
+          <input type="number" id="count" min="5" max="300" step="5" value="100" aria-label="Nombre de questions" class="count-in"></span></div>
         <label class="field grow">Nom du paquet (facultatif) <input type="text" id="title" placeholder="Claude le choisit si tu le laisses vide"></label>
       </div>
     </li>
@@ -221,7 +246,7 @@ function viewAdd() {
       <div class="whead"><span class="wnum">2</span><h2>Donne-le à Claude</h2></div>
       <div class="go-claude">
         <button class="btn primary big" id="go">Copier le prompt et ouvrir Claude</button>
-        <span class="muted small" id="go-state">Ouvre Claude dans un nouvel onglet avec le prompt prêt à coller.</span>
+        <span class="muted small" id="go-state">Ouvre l'app Claude si elle est installée, sinon Claude sur le web.</span>
       </div>
       <ul class="howto" id="howto"></ul>
       <details class="promptbox"><summary>Voir le prompt</summary>
@@ -230,12 +255,14 @@ function viewAdd() {
       </details>
     </li>
     <li class="wstep">
-      <div class="whead"><span class="wnum">3</span><h2>Colle la réponse de Claude</h2></div>
-      <p class="muted small">Copie toute la réponse de Claude (le bouton « Copier » sous son message) et colle-la ici. Le paquet est vérifié tout de suite.</p>
-      <div class="row wrapf"><button class="btn" id="paste">Coller la réponse</button><span class="muted small">ou <label class="link" for="file-in">choisis un fichier .json</label></span>
-        <input type="file" id="file-in" accept=".json,application/json" multiple hidden></div>
-      <textarea id="json-in" spellcheck="false" placeholder="…ou colle la réponse ici avec Ctrl+V"></textarea>
+      <div class="whead"><span class="wnum">3</span><h2>Ajoute le fichier de Claude</h2></div>
+      <label class="drop big" id="drop" for="file-in"><b>Dépose ici le fichier .json téléchargé depuis Claude</b><span>ou clique pour le choisir</span></label>
+      <input type="file" id="file-in" accept=".json,application/json" multiple hidden>
       <div id="report" aria-live="polite"></div>
+      <details class="pastebox"><summary>Claude a répondu en texte ? Colle sa réponse</summary>
+        <div class="row"><button class="btn small" id="paste">Coller la réponse</button><span class="muted small">ou Ctrl+V dans la zone : copie toute la réponse avec le bouton « Copier » sous son message.</span></div>
+        <textarea id="json-in" spellcheck="false" placeholder="Colle la réponse de Claude ici"></textarea>
+      </details>
     </li>
   </ol>`;
 
@@ -246,32 +273,39 @@ function viewAdd() {
     out.textContent = buildPrompt(st);
     document.getElementById("count-wrap").hidden = !src.counted;
     $app.querySelectorAll("[data-src]").forEach(b => b.setAttribute("aria-checked", b.dataset.src === st.source));
-    const blocks = Math.ceil(st.count / BLOCK_SIZE);
     const tips = [
       `Dans Claude, joins ${kind.attach} avec le trombone (ou glisse le fichier).`,
       "Colle le prompt dans le message (Ctrl+V) et envoie.",
-      src.counted && blocks > 1
-        ? `Claude écrit ${st.count} questions en ${blocks} morceaux. S'il s'arrête avant la fin, écris « continue ».`
-        : st.source === "copie" ? "Un CCTL par conversation. S'il est en anglais, Claude le traduit en français." : "S'il s'arrête avant la fin, écris « continue ».",
-      "Reviens ici pour l'étape 3."
+      st.source === "copie"
+        ? `Un CCTL par conversation. Claude le recopie (traduit en français s'il est en anglais), puis complète jusqu'à ${st.count} questions sur les mêmes notions.`
+        : `Claude écrit ${st.count} questions.`,
+      "S'il s'arrête avant la fin, écris « continue ».",
+      "Claude te donne un fichier .json : télécharge-le et reviens ici pour l'étape 3."
     ];
     document.getElementById("howto").innerHTML = tips.map(t => `<li>${esc(t)}</li>`).join("");
   };
   $app.querySelectorAll("[data-src]").forEach(b => b.onclick = () => { st.source = b.dataset.src; paint(); });
-  document.getElementById("count").oninput = e => { st.count = Math.max(5, Math.min(300, Math.round(+e.target.value) || 100)); paint(); };
+  const setCount = n => {
+    st.count = Math.max(5, Math.min(300, Math.round(+n) || 100));
+    $app.querySelectorAll("[data-count]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.count === st.count));
+    paint();
+  };
+  document.getElementById("count").oninput = e => setCount(e.target.value);
+  $app.querySelectorAll("[data-count]").forEach(b => b.onclick = () => { document.getElementById("count").value = b.dataset.count; setCount(b.dataset.count); });
   document.getElementById("title").oninput = e => { st.title = e.target.value.trim().replace(/"/g, "'"); paint(); };
   const cp = document.getElementById("copy");
   cp.onclick = () => copy(out.textContent, cp);
   document.getElementById("go").onclick = async () => {
-    const win = window.open(CLAUDE_URL, "_blank", "noopener");
-    const state2 = document.getElementById("go-state");
-    try {
-      await navigator.clipboard.writeText(out.textContent);
-      state2.innerHTML = `<b class="okt">Prompt copié.</b> ${win ? "Claude est ouvert dans un nouvel onglet." : `<a href="${CLAUDE_URL}" target="_blank" rel="noopener">Ouvre Claude</a>.`}`;
-    } catch {
-      out.closest("details").open = true;
-      state2.innerHTML = `<b class="kot">Copie impossible ici :</b> sélectionne le prompt ci-dessous et copie-le (Ctrl+C).`;
-    }
+    const msg = document.getElementById("go-state");
+    let copied = true;
+    try { await navigator.clipboard.writeText(out.textContent); }
+    catch { copied = false; out.closest("details").open = true; }
+    const head = copied ? `<b class="okt">Prompt copié.</b>` : `<b class="kot">Copie impossible ici :</b> sélectionne le prompt ci-dessous et copie-le (Ctrl+C).`;
+    msg.innerHTML = `${head} Ouverture de Claude…`;
+    const links = `<a href="${CLAUDE_APP}">app Claude</a> · <a href="${CLAUDE_WEB}" target="_blank" rel="noopener">Claude sur le web</a>`;
+    openClaude(where => {
+      msg.innerHTML = `${head} ${where === "app" ? "L'app Claude s'ouvre." : where === "web" ? "Claude est ouvert dans un nouvel onglet." : "Ouvre Claude :"} <span class="muted">Pas ouvert ? ${links}</span>`;
+    });
   };
   paint();
 
@@ -332,9 +366,11 @@ function viewAdd() {
   };
   const readFiles = async files => analyse(await Promise.all([...files].map(async f => ({ name: f.name, text: await f.text() }))));
   document.getElementById("file-in").onchange = e => readFiles(e.target.files);
-  ta.ondragover = e => { e.preventDefault(); ta.classList.add("over"); };
-  ta.ondragleave = () => ta.classList.remove("over");
-  ta.ondrop = e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); ta.classList.remove("over"); readFiles(e.dataTransfer.files); };
+  for (const zone of [document.getElementById("drop"), ta]) {
+    zone.ondragover = e => { e.preventDefault(); zone.classList.add("over"); };
+    zone.ondragleave = () => zone.classList.remove("over");
+    zone.ondrop = e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); zone.classList.remove("over"); readFiles(e.dataTransfer.files); };
+  }
 }
 
 /* ---------- carte ---------- */
