@@ -1,0 +1,579 @@
+import "./style.css";
+import { state, loadDecks, putDeck, deleteDeck, saveSettings, record, resetStats, loadBest, saveBest } from "./store.js";
+import { parseText, splitDecks, normalizeDeck, exportDeck } from "./format.js";
+import { rich, esc, img } from "./render.js";
+import { EXAMPLE_DECK, SOURCES, buildPrompt } from "./content.js";
+
+const $app = document.getElementById("app");
+const L = "ABCDEFGH";
+const S = state.settings;
+
+/* ---------- utilitaires ---------- */
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const chunk = (a, n) => { const r = []; for (let i = 0; i < a.length; i += n) r.push(a.slice(i, i + n)); return r; };
+const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
+const keyOf = c => `${c.deckId}::${c.id}`;
+const stat = c => state.stats[keyOf(c)];
+
+/** Cartes d'un ensemble de paquets, chaque carte garde son paquet d'origine. */
+function cardsOf(deckIds) {
+  return state.decks.filter(d => deckIds.includes(d.id))
+    .flatMap(d => d.questions.map(q => ({ ...q, deckId: d.id, deckTitle: d.title })));
+}
+const selectedCards = () => cardsOf(S.selected);
+const weakCards = cards => cards.filter(c => { const s = stat(c); return s && (s.last === false || (s.w > 0 && s.streak < 2)); });
+
+function toast(msg) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.textContent = msg; t.setAttribute("role", "status");
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+function download(name, obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function copy(text, btn) {
+  try { await navigator.clipboard.writeText(text); btn.textContent = "Copié"; }
+  catch { btn.textContent = "Sélectionne et copie (Ctrl+C)"; }
+  setTimeout(() => (btn.textContent = btn.dataset.label), 2000);
+}
+
+/* ---------- clavier ---------- */
+let keyHandler = null;
+document.addEventListener("keydown", e => {
+  if (!keyHandler || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+  keyHandler(e);
+});
+const optionKey = e => { const k = e.key.toLowerCase(); const i = "12345678".indexOf(k); return i >= 0 ? i : "abcdefgh".indexOf(k); };
+
+/* ---------- navigation ---------- */
+let timerId = null;
+function stopAll() { if (timerId) clearInterval(timerId); timerId = null; keyHandler = null; }
+
+function nav(active) {
+  const link = (h, label) => `<a href="#${h}" class="${active === h ? "on" : ""}">${label}</a>`;
+  return `<header class="topbar">
+    <a href="#" class="brand"><span class="logo" aria-hidden="true">A<span>B</span>C</span>CCTL Trainer</a>
+    <nav>${link("", "Mes paquets")}${link("importer", "Importer")}${link("generer", "Générer avec Claude")}</nav>
+  </header>`;
+}
+function route() {
+  stopAll();
+  const h = location.hash.replace(/^#\/?/, "");
+  if (h === "importer") viewImport();
+  else if (h === "generer") viewPrompt();
+  else viewHome();
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", route);
+
+/* ---------- accueil ---------- */
+function viewHome() {
+  const decks = state.decks;
+  if (!decks.length) {
+    $app.innerHTML = nav("") + `
+    <section class="hero">
+      <span class="eyebrow">Entraînement aux QCM</span>
+      <h1>Révise tes QCM par paquets, jusqu'à tout avoir juste.</h1>
+      <p class="lead">Importe tes questions au format JSON. Claude peut les écrire pour toi à partir d'une copie corrigée, d'un cours ou d'une liste de questions.</p>
+      <div class="actions">
+        <a class="btn primary" href="#generer">Générer un paquet avec Claude</a>
+        <a class="btn" href="#importer">Importer un JSON</a>
+        <button class="btn ghost" id="example">Essayer le paquet d'exemple</button>
+      </div>
+    </section>
+    <ol class="steps">
+      <li><b>Copie le prompt</b><span>Dans « Générer avec Claude », choisis ta source et copie le prompt.</span></li>
+      <li><b>Donne-le à Claude</b><span>Joins ton PDF ou tes captures, colle le prompt, récupère le bloc JSON.</span></li>
+      <li><b>Importe et révise</b><span>Colle le JSON dans « Importer ». Tes paquets restent dans ce navigateur.</span></li>
+    </ol>
+    ${state.storageOk ? "" : `<p class="fb ko">Ce navigateur bloque le stockage local : les paquets importés seront perdus en fermant la page.</p>`}`;
+    document.getElementById("example").onclick = importExample;
+    return;
+  }
+
+  const sel = new Set(S.selected);
+  const cards = selectedCards();
+  const weak = weakCards(cards);
+  const nb = Math.ceil(cards.length / S.size) || 0;
+  const row = d => {
+    const dc = cardsOf([d.id]);
+    const g = dc.filter(c => stat(c)?.last === true).length, r = dc.filter(c => stat(c)?.last === false).length;
+    return `<li class="deckrow ${sel.has(d.id) ? "on" : ""}">
+      <label class="pick"><input type="checkbox" data-pick="${esc(d.id)}" ${sel.has(d.id) ? "checked" : ""} aria-label="Sélectionner ${esc(d.title)}"></label>
+      <div class="dinfo">
+        <span class="dtitle">${esc(d.title)}</span>
+        <span class="dmeta">${d.subject ? esc(d.subject) + " · " : ""}${plural(d.questions.length, "question")} · ${g} acquise${g > 1 ? "s" : ""} · ${r} à revoir</span>
+        <span class="bar"><i class="g" style="width:${g / dc.length * 100}%"></i><i class="r" style="width:${r / dc.length * 100}%"></i></span>
+      </div>
+      <div class="dact">
+        <button class="btn small" data-export="${esc(d.id)}">Exporter</button>
+        <button class="btn small danger" data-del="${esc(d.id)}">Supprimer</button>
+      </div>
+      <div class="confirm" data-confirm="${esc(d.id)}" hidden>Supprimer « ${esc(d.title)} » et sa progression ?
+        <button class="btn small danger" data-del-yes="${esc(d.id)}">Supprimer</button><button class="btn small ghost" data-del-no="${esc(d.id)}">Annuler</button></div>
+    </li>`;
+  };
+  const mode = (id, ic, title, desc, go, off) =>
+    `<button class="mode" data-mode="${id}" ${off ? "disabled" : ""}><span class="ic">${ic}</span><span class="mtxt"><b>${title}</b><span>${desc}</span></span><span class="go">${go}</span></button>`;
+  const selTitle = sel.size === 0 ? "Aucun paquet sélectionné" : sel.size === 1 ? state.decks.find(d => sel.has(d.id)).title : `Mixte · ${sel.size} paquets`;
+
+  $app.innerHTML = nav("") + `
+  <section class="block">
+    <div class="row"><h2>Mes paquets</h2><span class="spacer"></span>
+      <button class="btn small ghost" id="all">${sel.size === decks.length ? "Tout désélectionner" : "Tout sélectionner"}</button>
+      <a class="btn small" href="#importer">+ Importer</a></div>
+    <p class="muted small">Coche un paquet pour le réviser seul, ou plusieurs pour un entraînement mixte.</p>
+    <ul class="decks">${decks.map(row).join("")}</ul>
+  </section>
+  <section class="block">
+    <div class="row"><h2>S'entraîner</h2><span class="spacer"></span><span class="chip">${esc(selTitle)} · ${plural(cards.length, "question")}</span></div>
+    <div class="modes">
+      ${mode("learn", S.size, "Apprendre par paquets", `Paquets de ${S.size}. Une carte ratée repart en fin de paquet jusqu'à ce qu'elle soit juste.`, plural(nb, "paquet"), !cards.length)}
+      ${mode("cards", "⇄", "Cartes recto verso", "Lis, retourne la carte, et dis-toi honnêtement si tu savais.", plural(nb, "paquet"), !cards.length)}
+      ${mode("weak", "!", "Mes points faibles", "Uniquement les cartes ratées récemment ou pas encore solides.", plural(weak.length, "carte"), !weak.length)}
+      ${mode("exam", "/20", "Examen blanc", "Tout d'affilée, sans correction avant la fin. Note sur 20 et copie corrigée.", plural(cards.length, "question"), !cards.length)}
+      ${mode("sprint", "5:00", "Sprint chrono", "5 minutes pour enchaîner un maximum de bonnes réponses.", "300 s", !cards.length)}
+    </div>
+  </section>
+  <fieldset class="settings">
+    <legend>Réglages</legend>
+    <span class="row"><span class="muted">Taille des paquets</span>
+      <span class="seg">${[5, 10, 15, 20].map(n => `<button data-size="${n}" aria-pressed="${S.size === n}">${n}</button>`).join("")}</span></span>
+    <label class="chk"><input type="checkbox" id="o-shuffle" ${S.shuffle ? "checked" : ""}> Questions mélangées</label>
+    <label class="chk"><input type="checkbox" id="o-opts" ${S.shuffleOpts ? "checked" : ""}> Propositions mélangées</label>
+    <label class="chk"><input type="checkbox" id="o-strict" ${S.strict ? "checked" : ""}> Carte ratée : 2 bonnes réponses d'affilée</label>
+  </fieldset>
+  <div class="foot"><span>Tes paquets et ta progression restent dans ce navigateur.</span>
+    <button class="btn small ghost" id="reset">Remettre la progression à zéro</button></div>
+  <div class="fb ko" id="reset-box" hidden><span>Effacer la progression de tous les paquets ? Les paquets sont conservés.</span>
+    <div class="actions"><button class="btn small danger" id="reset-yes">Effacer</button><button class="btn small ghost" id="reset-no">Annuler</button></div></div>`;
+
+  $app.querySelectorAll("[data-pick]").forEach(c => c.onchange = () => {
+    const id = c.dataset.pick;
+    S.selected = c.checked ? [...new Set(S.selected.concat(id))] : S.selected.filter(x => x !== id);
+    saveSettings(); viewHome();
+  });
+  document.getElementById("all").onclick = () => { S.selected = sel.size === decks.length ? [] : decks.map(d => d.id); saveSettings(); viewHome(); };
+  $app.querySelectorAll("[data-export]").forEach(b => b.onclick = () => {
+    const d = state.decks.find(x => x.id === b.dataset.export);
+    download(`${d.id}.json`, exportDeck(d));
+  });
+  $app.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { $app.querySelector(`[data-confirm="${CSS.escape(b.dataset.del)}"]`).hidden = false; });
+  $app.querySelectorAll("[data-del-no]").forEach(b => b.onclick = () => { $app.querySelector(`[data-confirm="${CSS.escape(b.dataset.delNo)}"]`).hidden = true; });
+  $app.querySelectorAll("[data-del-yes]").forEach(b => b.onclick = async () => { await deleteDeck(b.dataset.delYes); toast("Paquet supprimé"); viewHome(); });
+  $app.querySelectorAll("[data-size]").forEach(b => b.onclick = () => { S.size = +b.dataset.size; saveSettings(); viewHome(); });
+  const bind = (id, k) => document.getElementById(id).onchange = e => { S[k] = e.target.checked; saveSettings(); };
+  bind("o-shuffle", "shuffle"); bind("o-opts", "shuffleOpts"); bind("o-strict", "strict");
+  document.getElementById("reset").onclick = () => (document.getElementById("reset-box").hidden = false);
+  document.getElementById("reset-no").onclick = () => (document.getElementById("reset-box").hidden = true);
+  document.getElementById("reset-yes").onclick = () => { resetStats(); toast("Progression effacée"); viewHome(); };
+  $app.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
+    const m = b.dataset.mode;
+    if (m === "learn") startLearn(cards, "quiz", "Apprendre par paquets");
+    if (m === "cards") startLearn(cards, "cards", "Cartes recto verso");
+    if (m === "weak") startLearn(weak, "quiz", "Points faibles");
+    if (m === "exam") startExam(cards);
+    if (m === "sprint") startSprint(cards);
+  });
+}
+
+async function importExample() {
+  const { deck } = normalizeDeck(EXAMPLE_DECK);
+  await putDeck(deck);
+  S.selected = [...new Set(S.selected.concat(deck.id))]; saveSettings();
+  toast("Paquet d'exemple ajouté");
+  location.hash = ""; viewHome();
+}
+
+/* ---------- import ---------- */
+function viewImport() {
+  $app.innerHTML = nav("importer") + `
+  <section class="block">
+    <h1 class="h1s">Importer des questions</h1>
+    <p class="muted">Colle le JSON renvoyé par Claude, ou dépose un ou plusieurs fichiers <code>.json</code>. Pas encore de JSON ? <a href="#generer">Génère-le avec Claude</a>.</p>
+    <label for="json-in" class="eyebrow">JSON</label>
+    <textarea id="json-in" spellcheck="false" placeholder='{"format": "cctl-trainer/v1", "deck": {"title": "…"}, "questions": [ … ]}'></textarea>
+    <div class="drop" id="drop" tabindex="0">Dépose des fichiers .json ici ou <label class="link" for="file-in">choisis-les</label>
+      <input type="file" id="file-in" accept=".json,application/json" multiple hidden></div>
+    <div class="actions"><button class="btn primary" id="check">Vérifier</button><span class="muted small">Rien n'est envoyé à un serveur : tout reste dans ton navigateur.</span></div>
+    <div id="report"></div>
+  </section>`;
+  const ta = document.getElementById("json-in"), report = document.getElementById("report");
+  let pending = [];
+
+  const analyse = sources => {
+    pending = []; let html = "";
+    for (const src of sources) {
+      let raws;
+      try { raws = splitDecks(parseText(src.text)); }
+      catch (e) { html += `<div class="fb ko"><b>${esc(src.name)}</b><span>${esc(e.message)}</span></div>`; continue; }
+      raws.forEach((raw, k) => {
+        const name = raws.length > 1 ? `${src.name} · paquet ${k + 1}` : src.name;
+        const { deck, errors, warnings } = normalizeDeck(raw, src.name.replace(/\.json$/i, ""));
+        if (!deck) {
+          html += `<div class="fb ko"><b>${esc(name)} : ${plural(errors.length, "erreur")}, rien n'est importé</b><ul>${errors.slice(0, 12).map(e => `<li>${esc(e)}</li>`).join("")}${errors.length > 12 ? `<li>… et ${errors.length - 12} autres</li>` : ""}</ul></div>`;
+          return;
+        }
+        const exists = state.decks.some(d => d.id === deck.id);
+        const multi = deck.questions.filter(q => q.type === "multiple").length;
+        pending.push(deck);
+        html += `<div class="fb ok"><b>${esc(deck.title)}</b><span>${plural(deck.questions.length, "question")} dont ${multi} à plusieurs réponses${exists ? " · remplacera le paquet identique déjà importé" : ""}</span>
+          ${warnings.length ? `<ul class="warn">${warnings.slice(0, 8).map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div>`;
+      });
+    }
+    if (pending.length) html += `<div class="actions"><button class="btn primary" id="do-import">Importer ${plural(pending.length, "paquet")}</button></div>`;
+    report.innerHTML = html;
+    const btn = document.getElementById("do-import");
+    if (btn) btn.onclick = async () => {
+      try {
+        for (const d of pending) await putDeck(d);
+        S.selected = [...new Set(S.selected.concat(pending.map(d => d.id)))]; saveSettings();
+        toast(`${plural(pending.length, "paquet")} importé${pending.length > 1 ? "s" : ""}`);
+        location.hash = "";
+      } catch (e) {
+        report.insertAdjacentHTML("afterbegin", `<div class="fb ko">L'enregistrement a échoué (${esc(e.message || e)}). Le stockage du navigateur est peut-être plein ou bloqué.</div>`);
+      }
+    };
+  };
+  document.getElementById("check").onclick = () => ta.value.trim() ? analyse([{ name: "Texte collé", text: ta.value }]) : (report.innerHTML = `<div class="fb ko">Colle d'abord le JSON dans la zone de texte.</div>`);
+  const readFiles = async files => analyse(await Promise.all([...files].map(async f => ({ name: f.name, text: await f.text() }))));
+  document.getElementById("file-in").onchange = e => readFiles(e.target.files);
+  const drop = document.getElementById("drop");
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); readFiles(e.dataTransfer.files); };
+  ta.focus();
+}
+
+/* ---------- prompt ---------- */
+function viewPrompt() {
+  const st = { source: "copie", count: 20, title: "" };
+  $app.innerHTML = nav("generer") + `
+  <section class="block">
+    <h1 class="h1s">Générer un paquet avec Claude</h1>
+    <ol class="steps compact">
+      <li><b>Choisis ta source</b><span>et copie le prompt ci-dessous.</span></li>
+      <li><b>Ouvre Claude</b><span>joins ton PDF ou tes captures, colle le prompt, envoie.</span></li>
+      <li><b>Copie le bloc JSON</b><span>et colle-le dans <a href="#importer">Importer</a>.</span></li>
+    </ol>
+    <div class="sources" role="radiogroup" aria-label="Source des questions">
+      ${Object.entries(SOURCES).map(([k, s]) => `<button role="radio" class="source" data-src="${k}" aria-checked="${k === st.source}"><b>${s.label}</b><span>${s.hint}</span></button>`).join("")}
+    </div>
+    <div class="row wrapf">
+      <label class="field" id="count-wrap" hidden>Nombre de questions <input type="number" id="count" min="5" max="60" value="20"></label>
+      <label class="field grow">Titre du paquet (facultatif) <input type="text" id="title" placeholder="ex. Mathématiques CCTL · session 2026"></label>
+    </div>
+    <div class="promptbox">
+      <div class="row"><span class="eyebrow">Prompt</span><span class="spacer"></span><button class="btn primary small" id="copy" data-label="Copier le prompt">Copier le prompt</button></div>
+      <pre id="prompt" tabindex="0"></pre>
+    </div>
+    <p class="muted small">Conseils : pour une copie longue, envoie un PDF par message. Si Claude coupe sa réponse, écris « continue » puis importe les blocs l'un après l'autre. L'import signale chaque erreur avec le numéro de la question.</p>
+  </section>`;
+  const out = document.getElementById("prompt");
+  const paint = () => {
+    out.textContent = buildPrompt(st);
+    document.getElementById("count-wrap").hidden = st.source !== "cours";
+    $app.querySelectorAll("[data-src]").forEach(b => b.setAttribute("aria-checked", b.dataset.src === st.source));
+  };
+  $app.querySelectorAll("[data-src]").forEach(b => b.onclick = () => { st.source = b.dataset.src; paint(); });
+  document.getElementById("count").oninput = e => { st.count = Math.max(1, Math.min(60, +e.target.value || 20)); paint(); };
+  document.getElementById("title").oninput = e => { st.title = e.target.value.trim().replace(/"/g, "'"); paint(); };
+  const cp = document.getElementById("copy");
+  cp.onclick = () => copy(out.textContent, cp);
+  paint();
+}
+
+/* ---------- carte ---------- */
+const permFor = q => S.shuffleOpts ? shuffle(q.choices.map((_, i) => i)) : q.choices.map((_, i) => i);
+const ansLetters = (q, perm) => q.answers.map(a => L[perm.indexOf(a)]).sort().join(", ");
+
+function cardView(q, { perm, interactive, again, showDeck = true }) {
+  const items = perm.map((oi, i) => {
+    const c = q.choices[oi];
+    return `<button class="opt ${q.type}" data-i="${i}" ${interactive ? "" : "disabled"}><span class="k">${L[i]}</span><span class="t">${c.text ? rich(c.text) : ""}${img(c.image, `Proposition ${L[i]}`)}</span></button>`;
+  }).join("");
+  return `<article class="card" id="card">
+    <div class="meta">${showDeck ? `<span class="chip">${esc(q.deckTitle)}</span>` : ""}
+      <span class="chip ${q.type === "multiple" ? "multi" : ""}">${q.type === "multiple" ? "Plusieurs réponses possibles" : "Une seule réponse"}</span>
+      ${again ? `<span class="chip again">Déjà ratée</span>` : ""}</div>
+    <div class="qtext">${rich(q.question)}${img(q.image, "Illustration de l'énoncé")}</div>
+    <div class="opts">${items}</div>
+    <div id="zone"></div>
+  </article>`;
+}
+function feedbackHTML(q, ok, perm, title) {
+  const n = q.answers.length;
+  return `<div class="fb ${ok === null ? "neutral" : ok ? "ok" : "ko"}">
+    <span class="h">${title}</span>
+    <span>Bonne${n > 1 ? "s" : ""} réponse${n > 1 ? "s" : ""} : <b class="mono">${ansLetters(q, perm)}</b></span>
+    ${q.explanation || q.explanationImage ? `<div class="expl">${rich(q.explanation)}${img(q.explanationImage, "Explication")}</div>` : ""}
+  </div>`;
+}
+function paintAnswer(q, perm, sel) {
+  document.querySelectorAll(".opt").forEach(b => {
+    const i = +b.dataset.i, good = q.answers.includes(perm[i]), picked = sel.includes(i);
+    b.disabled = true; b.classList.remove("sel");
+    b.classList.add(good && picked ? "right" : !good && picked ? "wrong" : good ? "missed" : "dim");
+  });
+}
+/** Branche la sélection : choix unique = validation immédiate, multiple = bouton Valider. */
+function bindChoices(q, perm, zone, onValidate) {
+  let sel = [], done = false;
+  const validate = () => { if (done || !sel.length) return; done = true; onValidate(sel); };
+  const toggle = i => {
+    if (done || i < 0 || i >= perm.length) return;
+    if (q.type === "multiple") {
+      sel = sel.includes(i) ? sel.filter(x => x !== i) : sel.concat(i);
+      document.querySelectorAll(".opt").forEach(b => b.classList.toggle("sel", sel.includes(+b.dataset.i)));
+      document.getElementById("val").disabled = !sel.length;
+    } else { sel = [i]; validate(); }
+  };
+  document.querySelectorAll(".opt").forEach(b => b.onclick = () => toggle(+b.dataset.i));
+  zone.innerHTML = q.type === "multiple"
+    ? `<div class="actions"><button class="btn primary" id="val" disabled>Valider</button><span class="kbd">Touches 1–${perm.length} ou A–${L[perm.length - 1]}, puis Entrée</span></div>`
+    : `<span class="kbd">Clique une proposition ou tape 1–${perm.length} / A–${L[perm.length - 1]}</span>`;
+  if (q.type === "multiple") document.getElementById("val").onclick = validate;
+  return { toggle, validate, isDone: () => done };
+}
+
+/* ---------- apprendre / cartes ---------- */
+let LS = null;
+function startLearn(cards, kind, title) {
+  if (!cards.length) return;
+  stopAll();
+  const order = S.shuffle ? shuffle(cards) : cards.slice();
+  LS = { kind, title, batches: chunk(order, S.size), bi: 0, answered: 0, multiDeck: new Set(cards.map(c => c.deckId)).size > 1 };
+  loadBatch();
+}
+function loadBatch() {
+  const b = LS.batches[LS.bi];
+  Object.assign(LS, { queue: b.slice(), need: new Map(b.map(c => [c, 1])), failed: new Set(), mastered: new Set(), firstOk: 0 });
+  nextCard();
+}
+const pips = () => LS.batches[LS.bi].map(c => `<i class="${LS.mastered.has(c) ? "done" : LS.failed.has(c) ? "bad" : ""}"></i>`).join("");
+function learnHeader() {
+  const b = LS.batches[LS.bi];
+  return `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button>
+    <div class="prog"><span class="lbl"><span>${LS.title} · paquet ${LS.bi + 1}/${LS.batches.length}</span><span>${LS.mastered.size}/${b.length} maîtrisées · ${LS.queue.length} en file</span></span>
+    <span class="pips">${pips()}</span></div></div>`;
+}
+function nextCard() {
+  if (!LS.queue.length) return batchDone();
+  const c = LS.queue[0], perm = permFor(c);
+  $app.innerHTML = learnHeader() + cardView(c, { perm, interactive: LS.kind === "quiz", again: LS.failed.has(c), showDeck: LS.multiDeck });
+  document.getElementById("quit").onclick = () => route();
+  const zone = document.getElementById("zone");
+  let finished = false;
+
+  const finish = ok => {
+    finished = true; LS.answered++;
+    record(keyOf(c), ok);
+    LS.queue.shift();
+    if (ok) {
+      if (!LS.failed.has(c)) LS.firstOk++;
+      LS.need.set(c, LS.need.get(c) - 1);
+      if (LS.need.get(c) <= 0) LS.mastered.add(c); else LS.queue.push(c);
+    } else {
+      LS.failed.add(c); LS.need.set(c, S.strict ? 2 : 1); LS.queue.push(c);
+    }
+    const title = ok ? (LS.need.get(c) > 0 ? "Juste, encore une fois pour la valider" : "Juste") : "Raté, la carte repart en fin de paquet";
+    zone.innerHTML = feedbackHTML(c, LS.kind === "cards" ? (ok ? true : false) : ok, perm, title) +
+      `<div class="actions"><button class="btn primary" id="next">${LS.queue.length ? "Continuer" : "Terminer le paquet"}</button><span class="kbd">Entrée</span></div>`;
+    document.getElementById("next").onclick = nextCard;
+    document.getElementById("next").focus({ preventScroll: true });
+    document.querySelector(".pips").innerHTML = pips();
+  };
+
+  if (LS.kind === "quiz") {
+    const ctl = bindChoices(c, perm, zone, sel => { const ok = sameSet(sel.map(i => perm[i]), c.answers); paintAnswer(c, perm, sel); finish(ok); });
+    keyHandler = e => {
+      if (e.key === "Enter") { e.preventDefault(); finished ? nextCard() : ctl.validate(); return; }
+      const i = optionKey(e); if (i >= 0) { e.preventDefault(); ctl.toggle(i); }
+    };
+  } else {
+    let flipped = false;
+    const flip = () => {
+      if (flipped) return; flipped = true;
+      paintAnswer(c, perm, c.answers.map(a => perm.indexOf(a)));
+      zone.innerHTML = feedbackHTML(c, null, perm, "Réponse") +
+        `<div class="flipbar"><button class="btn okb" id="knew">Je savais</button><button class="btn kob" id="nope">À revoir</button></div><span class="kbd">1 = je savais · 2 = à revoir</span>`;
+      document.getElementById("knew").onclick = () => finish(true);
+      document.getElementById("nope").onclick = () => finish(false);
+    };
+    zone.innerHTML = `<div class="actions"><button class="btn primary" id="flip">Retourner la carte</button><span class="kbd">Espace</span></div>`;
+    document.getElementById("flip").onclick = flip;
+    keyHandler = e => {
+      if (finished) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); nextCard(); } return; }
+      if (!flipped && (e.key === " " || e.key === "Enter")) { e.preventDefault(); flip(); }
+      else if (flipped && e.key === "1") { e.preventDefault(); finish(true); }
+      else if (flipped && e.key === "2") { e.preventDefault(); finish(false); }
+    };
+  }
+  window.scrollTo(0, 0);
+}
+function batchDone() {
+  const b = LS.batches[LS.bi], last = LS.bi === LS.batches.length - 1;
+  $app.innerHTML = learnHeader() + `<article class="card">
+    <span class="eyebrow">Paquet ${LS.bi + 1} sur ${LS.batches.length} maîtrisé</span>
+    <h2>${LS.firstOk === b.length ? "Sans faute du premier coup." : `${LS.firstOk}/${b.length} justes du premier coup`}</h2>
+    <div class="stats">
+      <div class="stat"><b>${b.length}</b><span>cartes maîtrisées</span></div>
+      <div class="stat"><b>${LS.failed.size}</b><span>ratées au moins une fois</span></div>
+      <div class="stat"><b>${LS.answered}</b><span>réponses en tout</span></div>
+    </div>
+    <div class="actions">${last ? `<button class="btn primary" id="go">Retour à l'accueil</button>` : `<button class="btn primary" id="go">Paquet suivant (${LS.bi + 2}/${LS.batches.length})</button><button class="btn" id="stop">Arrêter là</button>`}<span class="kbd">Entrée</span></div>
+  </article>`;
+  const go = () => { if (last) route(); else { LS.bi++; loadBatch(); } };
+  document.getElementById("quit").onclick = () => route();
+  document.getElementById("go").onclick = go;
+  const st = document.getElementById("stop"); if (st) st.onclick = () => route();
+  keyHandler = e => { if (e.key === "Enter") { e.preventDefault(); go(); } };
+}
+
+/* ---------- examen blanc ---------- */
+let EX = null;
+function startExam(cards) {
+  stopAll();
+  const list = S.shuffle ? shuffle(cards) : cards.slice();
+  EX = { list, i: 0, answers: new Map(), perms: new Map(list.map(c => [c, permFor(c)])), multiDeck: new Set(cards.map(c => c.deckId)).size > 1 };
+  examCard();
+}
+function examCard() {
+  const c = EX.list[EX.i], perm = EX.perms.get(c), last = EX.i === EX.list.length - 1;
+  let sel = (EX.answers.get(c) || []).slice();
+  const answered = [...EX.answers.values()].filter(a => a.length).length;
+  const bar = EX.list.length <= 60
+    ? EX.list.map((x, k) => `<i class="${k === EX.i ? "cur" : (EX.answers.get(x) || []).length ? "done" : ""}"></i>`).join("")
+    : `<i class="done" style="flex:${EX.i + 1}"></i><i style="flex:${EX.list.length - EX.i - 1}"></i>`;
+  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button>
+    <div class="prog"><span class="lbl"><span>Examen blanc · question ${EX.i + 1}/${EX.list.length}</span><span>${answered} répondues</span></span><span class="pips">${bar}</span></div></div>` +
+    cardView(c, { perm, interactive: true, showDeck: EX.multiDeck });
+  document.getElementById("quit").onclick = () => route();
+  const paint = () => document.querySelectorAll(".opt").forEach(b => b.classList.toggle("sel", sel.includes(+b.dataset.i)));
+  paint();
+  const toggle = i => {
+    if (i < 0 || i >= perm.length) return;
+    sel = c.type === "multiple" ? (sel.includes(i) ? sel.filter(x => x !== i) : sel.concat(i)) : (sel[0] === i ? [] : [i]);
+    EX.answers.set(c, sel); paint();
+  };
+  document.querySelectorAll(".opt").forEach(b => b.onclick = () => toggle(+b.dataset.i));
+  document.getElementById("zone").innerHTML = `<div class="actions">
+    <button class="btn" id="prev" ${EX.i ? "" : "disabled"}>Précédente</button>
+    <button class="btn primary" id="nxt">${last ? "Rendre la copie" : "Suivante"}</button>
+    <span class="spacer"></span><button class="btn ghost" id="end">Rendre maintenant</button></div>
+    <span class="kbd">1–${perm.length} pour cocher · Entrée : suivante · ← : précédente</span>`;
+  const go = d => { EX.i += d; examCard(); };
+  document.getElementById("prev").onclick = () => go(-1);
+  document.getElementById("nxt").onclick = () => last ? examEnd() : go(1);
+  document.getElementById("end").onclick = examEnd;
+  keyHandler = e => {
+    if (e.key === "Enter") { e.preventDefault(); last ? examEnd() : go(1); return; }
+    if (e.key === "ArrowLeft" && EX.i) { e.preventDefault(); go(-1); return; }
+    const i = optionKey(e); if (i >= 0) { e.preventDefault(); toggle(i); }
+  };
+  window.scrollTo(0, 0);
+}
+function examEnd() {
+  keyHandler = null;
+  if (!EX.graded) {
+    EX.res = EX.list.map(c => {
+      const a = (EX.answers.get(c) || []).map(i => EX.perms.get(c)[i]);
+      const ok = a.length > 0 && sameSet(a, c.answers);
+      if (a.length) record(keyOf(c), ok);
+      return { c, ok, blank: !a.length };
+    });
+    EX.graded = true;
+  }
+  const res = EX.res, good = res.filter(r => r.ok).length, wrong = res.filter(r => !r.ok).map(r => r.c);
+  const note = (good / res.length * 20).toFixed(2).replace(".", ",");
+  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button></div>
+  <article class="card">
+    <span class="eyebrow">Examen blanc · ${plural(res.length, "question")}</span>
+    <div class="row base"><span class="big">${note}</span><span class="muted">/ 20</span></div>
+    <div class="stats">
+      <div class="stat"><b>${good}</b><span>justes</span></div>
+      <div class="stat"><b>${res.filter(r => !r.ok && !r.blank).length}</b><span>fausses</span></div>
+      <div class="stat"><b>${res.filter(r => r.blank).length}</b><span>sans réponse</span></div>
+    </div>
+    <div class="actions">${wrong.length ? `<button class="btn primary" id="redo">Retravailler les ${wrong.length} erreurs par paquets</button>` : ""}<button class="btn" id="again">Refaire un examen</button></div>
+    <span class="eyebrow">Ta copie</span>
+    <div class="review">${res.map((r, k) => `<button data-k="${k}"><span class="dot ${r.ok ? "ok" : r.blank ? "blank" : "ko"}"></span><span class="q">${k + 1}. ${esc((r.c.question || "Question illustrée").replace(/```[\s\S]*?```/g, " ").replace(/\s+/g, " ").slice(0, 140))}</span><span class="a mono">${ansLetters(r.c, EX.perms.get(r.c))}</span></button>`).join("")}</div>
+    <span class="kbd">Clique une ligne pour revoir la question corrigée.</span>
+  </article>`;
+  document.getElementById("quit").onclick = () => route();
+  document.getElementById("again").onclick = () => startExam(EX.list);
+  const redo = document.getElementById("redo"); if (redo) redo.onclick = () => startLearn(wrong, "quiz", "Erreurs de l'examen");
+  $app.querySelectorAll(".review button").forEach(b => b.onclick = () => examReview(res[+b.dataset.k]));
+  window.scrollTo(0, 0);
+}
+function examReview(r) {
+  const c = r.c, perm = EX.perms.get(c), sel = EX.answers.get(c) || [];
+  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="back">← Résultats</button></div>` + cardView(c, { perm, interactive: false, showDeck: EX.multiDeck });
+  paintAnswer(c, perm, sel);
+  document.getElementById("zone").innerHTML = feedbackHTML(c, r.ok, perm, r.ok ? "Juste" : r.blank ? "Sans réponse" : "Faux");
+  document.getElementById("back").onclick = examEnd;
+  keyHandler = e => { if (e.key === "Escape" || e.key === "Backspace") { e.preventDefault(); examEnd(); } };
+  window.scrollTo(0, 0);
+}
+
+/* ---------- sprint ---------- */
+let SP = null;
+function startSprint(cards) {
+  stopAll();
+  const key = S.selected.slice().sort().join("+");
+  SP = { queue: shuffle(cards), cards, end: Date.now() + 300000, good: 0, bad: 0, key, best: loadBest(key), multiDeck: new Set(cards.map(c => c.deckId)).size > 1 };
+  timerId = setInterval(() => {
+    const left = Math.max(0, SP.end - Date.now());
+    const el = document.getElementById("clock");
+    if (el) el.textContent = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, "0")}`;
+    if (!left) sprintEnd();
+  }, 250);
+  sprintCard();
+}
+function sprintCard() {
+  const c = SP.queue[0], perm = permFor(c);
+  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button>
+    <div class="prog"><span class="lbl"><span>Sprint chrono</span><span>${SP.good} justes · ${SP.bad} fausses</span></span></div>
+    <span class="timer" id="clock">5:00</span></div>` + cardView(c, { perm, interactive: true, showDeck: SP.multiDeck });
+  document.getElementById("quit").onclick = () => route();
+  const zone = document.getElementById("zone");
+  let answered = false;
+  const next = () => { if (Date.now() < SP.end) sprintCard(); };
+  const ctl = bindChoices(c, perm, zone, sel => {
+    answered = true;
+    const ok = sameSet(sel.map(i => perm[i]), c.answers);
+    paintAnswer(c, perm, sel); record(keyOf(c), ok);
+    SP.queue.push(SP.queue.shift());
+    if (ok) { SP.good++; zone.innerHTML = `<div class="fb ok"><span class="h">Juste</span></div>`; setTimeout(() => { if (document.getElementById("card") && SP.queue.at(-1) === c) next(); }, 650); }
+    else {
+      SP.bad++;
+      zone.innerHTML = feedbackHTML(c, false, perm, "Raté") + `<div class="actions"><button class="btn primary" id="n">Continuer</button><span class="kbd">Entrée</span></div>`;
+      document.getElementById("n").onclick = next;
+    }
+  });
+  keyHandler = e => {
+    if (e.key === "Enter") { e.preventDefault(); answered ? next() : ctl.validate(); return; }
+    const i = optionKey(e); if (i >= 0) { e.preventDefault(); ctl.toggle(i); }
+  };
+}
+function sprintEnd() {
+  stopAll();
+  const rec = SP.good > SP.best; if (rec) saveBest(SP.key, SP.good);
+  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button></div>
+  <article class="card"><span class="eyebrow">Sprint terminé</span>
+    <div class="row base"><span class="big">${SP.good}</span><span class="muted">bonnes réponses en 5 minutes</span></div>
+    <p class="muted">${plural(SP.bad, "erreur")} · ${rec ? "nouveau record" : `record : ${SP.best}`}</p>
+    <div class="actions"><button class="btn primary" id="again">Relancer un sprint</button></div></article>`;
+  document.getElementById("quit").onclick = () => route();
+  document.getElementById("again").onclick = () => startSprint(SP.cards);
+}
+
+/* ---------- démarrage ---------- */
+loadDecks().then(route);
