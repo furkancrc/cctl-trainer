@@ -26,6 +26,13 @@ function inline(s) {
   return out + esc(s.slice(last)).replace(/\n/g, "<br>");
 }
 
+/** Une seule ligne d'aperçu : sans blocs de code ni tableaux, formules rendues. */
+export function line(text, max = 140) {
+  let t = String(text ?? "").replace(/```[\s\S]*?```/g, " ").split("\n").filter(l => !/^\s*\|/.test(l)).join(" ").replace(/\s+/g, " ").trim();
+  if (t.length > max) { t = t.slice(0, max); if ((t.match(/\$/g) || []).length % 2) t = t.slice(0, t.lastIndexOf("$")); t = t.trimEnd() + "…"; }
+  return inline(t);
+}
+
 // Tableaux Markdown simples (| a | b |)
 function table(lines) {
   const rows = lines.filter(l => !/^\s*\|?\s*:?-{2,}/.test(l)).map(l => l.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim()));

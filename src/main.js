@@ -1,7 +1,7 @@
 import "./style.css";
 import { state, loadDecks, putDeck, deleteDeck, saveSettings, record, resetStats, loadBest, saveBest } from "./store.js";
 import { parseText, splitDecks, mergeParts, normalizeDeck, exportDeck } from "./format.js";
-import { rich, esc, img } from "./render.js";
+import { rich, esc, img, line } from "./render.js";
 import { EXAMPLE_DECK, SOURCES, BLOCK_SIZE, buildPrompt } from "./content.js";
 
 const $app = document.getElementById("app");
@@ -403,7 +403,7 @@ function cardView(q, { perm, interactive, again, showDeck = true }) {
   }).join("");
   return `<article class="card" id="card">
     <div class="meta">${showDeck ? `<span class="chip">${esc(q.deckTitle)}</span>` : ""}
-      <span class="chip ${q.type === "multiple" ? "multi" : ""}">${q.type === "multiple" ? "Plusieurs réponses possibles" : "Une seule réponse"}</span>
+      ${q.type === "multiple" ? `<span class="chip multi">Plusieurs réponses</span>` : ""}
       ${again ? `<span class="chip again">Déjà ratée</span>` : ""}</div>
     <div class="qtext">${rich(q.question)}${img(q.image, "Illustration de l'énoncé")}</div>
     <div class="opts">${items}</div>
@@ -439,8 +439,8 @@ function bindChoices(q, perm, zone, onValidate) {
   };
   document.querySelectorAll(".opt").forEach(b => b.onclick = () => toggle(+b.dataset.i));
   zone.innerHTML = q.type === "multiple"
-    ? `<div class="actions"><button class="btn primary" id="val" disabled>Valider</button><span class="kbd">Touches 1–${perm.length} ou A–${L[perm.length - 1]}, puis Entrée</span></div>`
-    : `<span class="kbd">Clique une proposition ou tape 1–${perm.length} / A–${L[perm.length - 1]}</span>`;
+    ? `<div class="actions"><button class="btn primary" id="val" disabled>Valider</button><span class="kbd">1–${perm.length} · Entrée</span></div>`
+    : `<span class="kbd">1–${perm.length}</span>`;
   if (q.type === "multiple") document.getElementById("val").onclick = validate;
   return { toggle, validate, isDone: () => done };
 }
@@ -463,7 +463,7 @@ const pips = () => LS.batches[LS.bi].map(c => `<i class="${LS.mastered.has(c) ? 
 function learnHeader() {
   const b = LS.batches[LS.bi];
   return `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button>
-    <div class="prog"><span class="lbl"><span>${LS.title} · paquet ${LS.bi + 1}/${LS.batches.length}</span><span>${LS.mastered.size}/${b.length} maîtrisées · ${LS.queue.length} en file</span></span>
+    <div class="prog"><span class="lbl"><span>Paquet ${LS.bi + 1}/${LS.batches.length}</span><span>${LS.mastered.size}/${b.length} maîtrisées</span></span>
     <span class="pips">${pips()}</span></div></div>`;
 }
 function nextCard() {
@@ -485,7 +485,7 @@ function nextCard() {
     } else {
       LS.failed.add(c); LS.need.set(c, S.strict ? 2 : 1); LS.queue.push(c);
     }
-    const title = ok ? (LS.need.get(c) > 0 ? "Juste, encore une fois pour la valider" : "Juste") : "Raté, la carte repart en fin de paquet";
+    const title = ok ? (LS.need.get(c) > 0 ? "Juste · encore une fois" : "Juste") : "Raté · elle reviendra";
     zone.innerHTML = feedbackHTML(c, LS.kind === "cards" ? (ok ? true : false) : ok, perm, title) +
       `<div class="actions"><button class="btn primary" id="next">${LS.queue.length ? "Continuer" : "Terminer le paquet"}</button><span class="kbd">Entrée</span></div>`;
     document.getElementById("next").onclick = nextCard;
@@ -505,7 +505,7 @@ function nextCard() {
       if (flipped) return; flipped = true;
       paintAnswer(c, perm, c.answers.map(a => perm.indexOf(a)));
       zone.innerHTML = feedbackHTML(c, null, perm, "Réponse") +
-        `<div class="flipbar"><button class="btn okb" id="knew">Je savais</button><button class="btn kob" id="nope">À revoir</button></div><span class="kbd">1 = je savais · 2 = à revoir</span>`;
+        `<div class="flipbar"><button class="btn okb" id="knew">Je savais</button><button class="btn kob" id="nope">À revoir</button></div><span class="kbd">1 · 2</span>`;
       document.getElementById("knew").onclick = () => finish(true);
       document.getElementById("nope").onclick = () => finish(false);
     };
@@ -524,7 +524,7 @@ function batchDone() {
   const b = LS.batches[LS.bi], last = LS.bi === LS.batches.length - 1;
   $app.innerHTML = learnHeader() + `<article class="card">
     <span class="eyebrow">Paquet ${LS.bi + 1} sur ${LS.batches.length} maîtrisé</span>
-    <h2>${LS.firstOk === b.length ? "Sans faute du premier coup." : `${LS.firstOk}/${b.length} justes du premier coup`}</h2>
+    <h2>${LS.firstOk === b.length ? "Sans faute" : `${LS.firstOk}/${b.length} du premier coup`}</h2>
     <div class="stats">
       <div class="stat"><b>${b.length}</b><span>cartes maîtrisées</span></div>
       <div class="stat"><b>${LS.failed.size}</b><span>ratées au moins une fois</span></div>
@@ -555,7 +555,7 @@ function examCard() {
     ? EX.list.map((x, k) => `<i class="${k === EX.i ? "cur" : (EX.answers.get(x) || []).length ? "done" : ""}"></i>`).join("")
     : `<i class="done" style="flex:${EX.i + 1}"></i><i style="flex:${EX.list.length - EX.i - 1}"></i>`;
   $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button>
-    <div class="prog"><span class="lbl"><span>Examen blanc · question ${EX.i + 1}/${EX.list.length}</span><span>${answered} répondues</span></span><span class="pips">${bar}</span></div></div>` +
+    <div class="prog"><span class="lbl"><span>Question ${EX.i + 1}/${EX.list.length}</span><span>${answered} répondue${answered > 1 ? "s" : ""}</span></span><span class="pips">${bar}</span></div></div>` +
     cardView(c, { perm, interactive: true, showDeck: EX.multiDeck });
   document.getElementById("quit").onclick = () => route();
   const paint = () => document.querySelectorAll(".opt").forEach(b => b.classList.toggle("sel", sel.includes(+b.dataset.i)));
@@ -570,7 +570,7 @@ function examCard() {
     <button class="btn" id="prev" ${EX.i ? "" : "disabled"}>Précédente</button>
     <button class="btn primary" id="nxt">${last ? "Rendre la copie" : "Suivante"}</button>
     <span class="spacer"></span><button class="btn ghost" id="end">Rendre maintenant</button></div>
-    <span class="kbd">1–${perm.length} pour cocher · Entrée : suivante · ← : précédente</span>`;
+    <span class="kbd">1–${perm.length} · Entrée · ←</span>`;
   const go = d => { EX.i += d; examCard(); };
   document.getElementById("prev").onclick = () => go(-1);
   document.getElementById("nxt").onclick = () => last ? examEnd() : go(1);
@@ -606,8 +606,7 @@ function examEnd() {
     </div>
     <div class="actions">${wrong.length ? `<button class="btn primary" id="redo">Retravailler les ${wrong.length} erreurs par paquets</button>` : ""}<button class="btn" id="again">Refaire un examen</button></div>
     <span class="eyebrow">Ta copie</span>
-    <div class="review">${res.map((r, k) => `<button data-k="${k}"><span class="dot ${r.ok ? "ok" : r.blank ? "blank" : "ko"}"></span><span class="q">${k + 1}. ${esc((r.c.question || "Question illustrée").replace(/```[\s\S]*?```/g, " ").replace(/\s+/g, " ").slice(0, 140))}</span><span class="a mono">${ansLetters(r.c, EX.perms.get(r.c))}</span></button>`).join("")}</div>
-    <span class="kbd">Clique une ligne pour revoir la question corrigée.</span>
+    <div class="review">${res.map((r, k) => `<button data-k="${k}"><span class="dot ${r.ok ? "ok" : r.blank ? "blank" : "ko"}"></span><span class="q">${k + 1}. ${line(r.c.question || "Question illustrée")}</span><span class="a mono">${ansLetters(r.c, EX.perms.get(r.c))}</span></button>`).join("")}</div>
   </article>`;
   document.getElementById("quit").onclick = () => route();
   document.getElementById("again").onclick = () => startExam(EX.list);
@@ -642,7 +641,7 @@ function startSprint(cards) {
 function sprintCard() {
   const c = SP.queue[0], perm = permFor(c);
   $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button>
-    <div class="prog"><span class="lbl"><span>Sprint chrono</span><span>${SP.good} justes · ${SP.bad} fausses</span></span></div>
+    <div class="prog"><span class="lbl"><span>${SP.good} justes</span><span>${SP.bad} fausses</span></span></div>
     <span class="timer" id="clock">5:00</span></div>` + cardView(c, { perm, interactive: true, showDeck: SP.multiDeck });
   document.getElementById("quit").onclick = () => route();
   const zone = document.getElementById("zone");
@@ -670,7 +669,7 @@ function sprintEnd() {
   const rec = SP.good > SP.best; if (rec) saveBest(SP.key, SP.good);
   $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button></div>
   <article class="card"><span class="eyebrow">Sprint terminé</span>
-    <div class="row base"><span class="big">${SP.good}</span><span class="muted">bonnes réponses en 5 minutes</span></div>
+    <div class="row base"><span class="big">${SP.good}</span><span class="muted">en 5 min</span></div>
     <p class="muted">${plural(SP.bad, "erreur")} · ${rec ? "nouveau record" : `record : ${SP.best}`}</p>
     <div class="actions"><button class="btn primary" id="again">Relancer un sprint</button></div></article>`;
   document.getElementById("quit").onclick = () => route();
