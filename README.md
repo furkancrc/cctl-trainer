@@ -5,7 +5,7 @@ En ligne sur https://cctl.ciraci.fr
 
 - **Modes** : apprendre par paquets (5 à 20 cartes), cartes recto verso, points faibles, examen blanc noté sur 20, sprint de 5 minutes.
 - **Mixte** : coche plusieurs paquets pour les réviser ensemble.
-- **Questions** : importées en JSON (collées ou en fichiers). La page « Générer avec Claude » donne le prompt qui fait produire ce JSON à Claude à partir d'une copie corrigée, d'un cours ou d'une liste de questions.
+- **Questions** : importées en JSON (collées ou en fichiers). La page « Générer avec Claude » donne le prompt qui fait produire ce JSON à Claude à partir de tes prosits retour, d'une copie corrigée, d'un cours ou d'une liste de questions.
 - **Données** : tout reste dans le navigateur (IndexedDB pour les paquets, localStorage pour la progression). Aucun serveur applicatif, aucun compte.
 
 ## Format `cctl-trainer/v1`
@@ -40,7 +40,8 @@ En ligne sur https://cctl.ciraci.fr
 | `id`, `tags` | non | `id` unique dans le paquet (sinon `q1`, `q2`…). |
 
 Texte riche : LaTeX entre `$…$` ou `$$…$$` (KaTeX), code en bloc entre ```` ``` ```` sur leurs propres lignes, code en ligne entre `` ` ``, tableaux Markdown `| a | b |`, `**gras**`.
-L'import accepte aussi une liste de paquets, un bloc ```` ```json ```` copié tel quel depuis Claude, et signale chaque erreur avec le numéro de la question.
+L'import accepte aussi une liste de paquets, une réponse de Claude copiée telle quelle avec un ou plusieurs blocs ```` ```json ````, et signale chaque erreur avec le numéro de la question.
+Les paquets dont le titre finit par « (1/2) », « (2/2) »… sont réunis en un seul paquet ; le prompt demande des blocs de 50 questions au plus (100 questions par défaut, réglable de 5 à 300).
 
 ## Développement
 

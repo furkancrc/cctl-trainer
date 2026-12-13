@@ -7,25 +7,81 @@ const LETTERS = "ABCDEFGH";
 /** Retire un éventuel bloc ```json … ``` et le texte autour, puis parse. */
 export function parseText(text) {
   let t = String(text || "").trim();
-  const fence = t.match(/```(?:json)?\s*\n([\s\S]*?)\n```/);
-  if (fence) t = fence[1].trim();
+  if (!t) throw new Error("Le texte est vide.");
+  // Une réponse de Claude peut contenir plusieurs blocs ```json (paquet en plusieurs parties).
+  const fences = [...t.matchAll(/```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```/g)].map(m => m[1].trim());
+  // Un bloc ouvert sans ``` de fin après les autres : réponse coupée en plein bloc.
+  const tail = fences.length ? t.slice(t.lastIndexOf("```") + 3) : "";
+  const openTail = fences.length && /^(?:json)?[ \t]*\r?\n\s*[{[]/.test(tail) ? tail.replace(/^(?:json)?[ \t]*\r?\n/, "").trim() : "";
+  if (openTail) fences.push(openTail);
+  if (fences.length > 1) {
+    // Les blocs valides restent importables ; les blocs en erreur sont listés dans blockErrors.
+    const ok = [], blockErrors = [];
+    fences.forEach((f, i) => {
+      try { ok.push(parseOne(f, "")); }
+      catch (e) { blockErrors.push(`Bloc ${i + 1} sur ${fences.length} : ${e.message}`); }
+    });
+    if (!ok.length) throw new Error(blockErrors.join(" · "));
+    ok.blockErrors = blockErrors;
+    return ok;
+  }
+  if (fences.length) t = fences[0];
   else {
+    const open = t.match(/```(?:json)?[ \t]*\r?\n([\s\S]*)$/);
+    if (open) t = open[1].trim();
     const start = t.search(/[{[]/);
     if (start > 0) t = t.slice(start);
   }
-  if (!t) throw new Error("Le texte est vide.");
+  return parseOne(t, "");
+}
+
+function parseOne(t, prefix) {
+  if (!t) throw new Error(`${prefix}le bloc est vide.`);
   try {
     return JSON.parse(t);
   } catch (e) {
     const m = String(e.message).match(/position (\d+)/);
-    let where = "";
+    let where = "", truncated = /Unexpected end|Unterminated|end of JSON/i.test(e.message);
     if (m) {
       const pos = +m[1];
+      if (pos >= t.trimEnd().length - 1) truncated = true;
       const line = t.slice(0, pos).split("\n").length;
       where = ` (ligne ${line} : « ${t.slice(Math.max(0, pos - 30), pos + 30).replace(/\s+/g, " ")} »)`;
     }
-    throw new Error(`JSON invalide${where}. Vérifie qu'il est complet, sans virgule en trop, et que les antislashs du LaTeX sont doublés (\\\\frac).`);
+    const cut = truncated ? " Il semble coupé : demande à Claude d'écrire la suite (« continue »), puis colle toute la réponse." : "";
+    throw new Error(`${prefix}JSON invalide${where}.${cut || " Vérifie qu'il est complet, sans virgule en trop, et que les antislashs du LaTeX sont doublés (\\\\frac)."}`);
   }
+}
+
+const PART = /\s*\(\s*(\d+)\s*\/\s*(\d+)\s*\)\s*$/;
+const titleOf = raw => raw && typeof raw === "object" ? String((raw.deck && raw.deck.title) || raw.title || "") : "";
+
+/**
+ * Réunit les parties « Titre (1/3) », « Titre (2/3) »… en un seul paquet.
+ * items : [{ raw, name }] → [{ raw, name, note }]
+ */
+export function mergeParts(items) {
+  const groups = new Map(), out = [];
+  for (const it of items) {
+    const m = titleOf(it.raw).match(PART);
+    if (!m || !Array.isArray(it.raw.questions)) { out.push(it); continue; }
+    const base = titleOf(it.raw).replace(PART, "");
+    if (!groups.has(base)) { groups.set(base, { at: out.length, total: +m[2], parts: [] }); out.push(null); }
+    groups.get(base).parts.push({ k: +m[1], it });
+  }
+  for (const [base, g] of groups) {
+    g.parts.sort((a, b) => a.k - b.k);
+    const seen = new Set(g.parts.map(p => p.k));
+    const missing = [];
+    for (let k = 1; k <= g.total; k++) if (!seen.has(k)) missing.push(k);
+    const first = g.parts[0].it.raw;
+    const deck = { ...(first.deck && typeof first.deck === "object" ? first.deck : {}), title: base };
+    const raw = { ...first, deck, title: undefined, questions: g.parts.flatMap(p => p.it.raw.questions) };
+    let note = g.parts.length > 1 ? `${g.parts.length} parties réunies en un paquet` : "";
+    if (missing.length) note += `${note ? " · " : ""}partie${missing.length > 1 ? "s" : ""} ${missing.join(", ")} sur ${g.total} manquante${missing.length > 1 ? "s" : ""} : colle-la avec les autres pour avoir le paquet complet`;
+    out[g.at] = { raw, name: base, note };
+  }
+  return out;
 }
 
 /** Accepte un paquet, une liste de paquets ou une simple liste de questions. */

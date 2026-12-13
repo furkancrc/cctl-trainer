@@ -129,7 +129,7 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 0 }
 .fb ul.warn { color: var(--warn) }
 
 /* Prompt */
-.sources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
 @media (max-width: 620px) { .sources { grid-template-columns: 1fr } }
 .source { text-align: left; border: 1.5px solid var(--line); background: var(--surface); border-radius: var(--r); padding: 12px; display: flex; flex-direction: column; gap: 3px }
 .source span { font-size: .84rem; color: var(--muted) }

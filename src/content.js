@@ -85,7 +85,24 @@ const EXAMPLE_OUT = JSON.stringify({
   questions: [EXAMPLE_DECK.questions[1], EXAMPLE_DECK.questions[2]]
 }, null, 2);
 
+export const BLOCK_SIZE = 50;
+
 export const SOURCES = {
+  prosit: {
+    label: "Prosits retour (CESI)",
+    hint: "Tes prosits retour en PDF : Claude écrit les questions à partir du cours qu'ils contiennent.",
+    counted: true,
+    task: `Les documents joints sont des prosits retour (méthode PBL du CESI). Ils contiennent les mots-clés et leurs définitions, le contexte, la problématique, les hypothèses validées (✔), partiellement validées (◐) ou invalidées (✘) avec leur justification, les AAV (acquis d'apprentissage visés) et le compte rendu (CER). Ils sont le cours sur lequel l'étudiant sera évalué.
+- Écris exactement {N} questions de QCM sur les notions de ces prosits, réparties sur tous les prosits joints selon la quantité de contenu de chacun.
+- Interroge en priorité : les définitions des mots-clés, les justifications des hypothèses (une hypothèse ✘ ou ◐ fait un très bon piège), les AAV, et le contenu technique du CER (protocoles, ports, commandes, configurations, comparaisons, avantages et limites).
+- Aucune question sur l'organisation du prosit : rôles, prénoms, dates, numéros de prosit, livrables, nom de l'entreprise du scénario ou détails de l'histoire. Le scénario peut servir de mise en situation (« Une entreprise veut… ») si la question porte sur une notion.
+- Si un prosit est succinct sur une notion, complète avec les connaissances de cours standard sur cette même notion, sans contredire le prosit et sans sortir de son sujet.
+- 4 propositions par question, des distracteurs plausibles (confusions classiques entre notions voisines), aucune question ambiguë, du plus simple au plus difficile.
+- Environ un tiers des questions avec plusieurs bonnes réponses ("type": "multiple").
+- Pas deux questions qui testent la même chose.
+- "tags" : le numéro du prosit d'où vient la notion (« Prosit 5 ») puis la notion (« DMZ »).
+- Chaque "explanation" justifie la bonne réponse et dit pourquoi le piège principal est faux.`
+  },
   copie: {
     label: "Copie de QCM corrigée",
     hint: "Ta copie ou un sujet avec sa correction, en PDF ou en captures.",
@@ -99,7 +116,8 @@ export const SOURCES = {
   cours: {
     label: "Cours ou notes",
     hint: "Un cours, un TD, des slides : Claude écrit des questions dessus.",
-    task: `À partir du ou des documents joints (cours, TD, notes), écris {N} questions de QCM qui couvrent les notions importantes, du plus simple au plus difficile.
+    counted: true,
+    task: `À partir du ou des documents joints (cours, TD, notes), écris exactement {N} questions de QCM qui couvrent les notions importantes, du plus simple au plus difficile.
 - 4 ou 5 propositions par question, des distracteurs plausibles (erreurs classiques), aucune question ambiguë.
 - Environ un tiers des questions avec plusieurs bonnes réponses ("type": "multiple").
 - Mélange questions de cours, calculs courts et lecture de code si le sujet s'y prête.
@@ -114,28 +132,35 @@ export const SOURCES = {
   }
 };
 
-export function buildPrompt({ source = "copie", count = 20, title = "" }) {
-  const s = SOURCES[source] || SOURCES.copie;
+export function buildPrompt({ source = "prosit", count = 100, title = "" }) {
+  const s = SOURCES[source] || SOURCES.prosit;
   const task = s.task.replace("{N}", String(count));
+  const blocks = Math.ceil(count / BLOCK_SIZE);
+  const split = s.counted
+    ? blocks > 1
+      ? `Écris les ${count} questions en ${blocks} blocs \`\`\`json successifs de ${BLOCK_SIZE} questions au plus. Chaque bloc est un paquet complet avec le même "deck.title" suivi de « (1/${blocks}) », « (2/${blocks}) »…, et les "id" continuent d'un bloc à l'autre (le 2e bloc commence à q${BLOCK_SIZE + 1}). L'application réunit les blocs en un seul paquet.`
+      : `Écris les ${count} questions dans un seul bloc \`\`\`json.`
+    : `Au-delà de ${BLOCK_SIZE} questions, fais plusieurs blocs \`\`\`json successifs avec le même "deck.title" suivi de « (1/2) », « (2/2) »…, et des "id" qui continuent d'un bloc à l'autre. L'application réunit les blocs en un seul paquet.`;
   return `Tu prépares un paquet de QCM pour l'application CCTL Trainer.
 
 TÂCHE
 ${task}
 
 FORMAT DE SORTIE
-Réponds avec un seul bloc de code \`\`\`json, sans texte avant ni après. Le JSON suit exactement ce modèle :
+Réponds uniquement avec des blocs de code \`\`\`json, sans texte avant, entre ou après. Chaque bloc suit exactement ce modèle :
 ${FORMAT_SPEC}
 
 RÈGLES
-1. "format" vaut toujours "cctl-trainer/v1".${title ? `\n2. "deck.title" vaut "${title}".` : `\n2. "deck.title" : un titre court et précis (matière + chapitre ou nom de l'épreuve).`}
+1. "format" vaut toujours "cctl-trainer/v1".${title ? `\n2. "deck.title" vaut "${title}".` : `\n2. "deck.title" : un titre court et précis (matière + chapitre, nom de l'épreuve ou du bloc de prosits).`}
 3. "answers" liste les index des bonnes réponses en partant de 0 : A = 0, B = 1, C = 2, D = 3, E = 4.
 4. "type" vaut "single" s'il y a une seule bonne réponse, "multiple" sinon.
 5. Formules en LaTeX entre $…$ (ou $$…$$ pour une formule seule). Dans le JSON, double chaque antislash : "$\\\\frac{1}{2}$".
 6. Code sur plusieurs lignes : entre \`\`\` placés sur leurs propres lignes, avec \\n pour les retours à la ligne et l'indentation d'origine. Code court dans une phrase : \`x = 1\`.
 7. Tableau : en Markdown (| a | b |). Figure ou graphe : décris-le précisément dans l'énoncé (liste des sommets et arêtes avec poids, valeurs lues sur la courbe) au lieu de l'omettre.
 8. "id" unique par question : q1, q2, q3…
-9. Au-delà de 60 questions, fais plusieurs blocs \`\`\`json successifs, un paquet par bloc, avec « (1/2) », « (2/2) » à la fin du titre.
-10. Avant de répondre, vérifie : JSON valide, chaque index de "answers" existe dans "choices", aucune question oubliée.
+9. ${split}
+10. Si ta réponse va être coupée par sa longueur, termine proprement le bloc en cours, puis écris seulement : « Écris continue pour la suite. » Quand on t'écrit « continue », reprends au bloc suivant sans répéter les questions déjà écrites.
+11. Avant de répondre, vérifie : JSON valide, chaque index de "answers" existe dans "choices", aucune question oubliée${s.counted ? `, exactement ${count} questions au total` : ""}.
 
 EXEMPLE DE SORTIE
 \`\`\`json

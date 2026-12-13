@@ -1,8 +1,8 @@
 import "./style.css";
 import { state, loadDecks, putDeck, deleteDeck, saveSettings, record, resetStats, loadBest, saveBest } from "./store.js";
-import { parseText, splitDecks, normalizeDeck, exportDeck } from "./format.js";
+import { parseText, splitDecks, mergeParts, normalizeDeck, exportDeck } from "./format.js";
 import { rich, esc, img } from "./render.js";
-import { EXAMPLE_DECK, SOURCES, buildPrompt } from "./content.js";
+import { EXAMPLE_DECK, SOURCES, BLOCK_SIZE, buildPrompt } from "./content.js";
 
 const $app = document.getElementById("app");
 const L = "ABCDEFGH";
@@ -81,7 +81,7 @@ function viewHome() {
     <section class="hero">
       <span class="eyebrow">Entraînement aux QCM</span>
       <h1>Révise tes QCM par paquets, jusqu'à tout avoir juste.</h1>
-      <p class="lead">Importe tes questions au format JSON. Claude peut les écrire pour toi à partir d'une copie corrigée, d'un cours ou d'une liste de questions.</p>
+      <p class="lead">Importe tes questions au format JSON. Claude peut les écrire pour toi à partir de tes prosits retour, d'une copie corrigée, d'un cours ou d'une liste de questions.</p>
       <div class="actions">
         <a class="btn primary" href="#generer">Générer un paquet avec Claude</a>
         <a class="btn" href="#importer">Importer un JSON</a>
@@ -90,7 +90,7 @@ function viewHome() {
     </section>
     <ol class="steps">
       <li><b>Copie le prompt</b><span>Dans « Générer avec Claude », choisis ta source et copie le prompt.</span></li>
-      <li><b>Donne-le à Claude</b><span>Joins ton PDF ou tes captures, colle le prompt, récupère le bloc JSON.</span></li>
+      <li><b>Donne-le à Claude</b><span>Joins tes prosits, ton PDF ou tes captures, colle le prompt, récupère le JSON.</span></li>
       <li><b>Importe et révise</b><span>Colle le JSON dans « Importer ». Tes paquets restent dans ce navigateur.</span></li>
     </ol>
     ${state.storageOk ? "" : `<p class="fb ko">Ce navigateur bloque le stockage local : les paquets importés seront perdus en fermant la page.</p>`}`;
@@ -210,13 +210,22 @@ function viewImport() {
 
   const analyse = sources => {
     pending = []; let html = "";
+    const items = [];
     for (const src of sources) {
       let raws;
-      try { raws = splitDecks(parseText(src.text)); }
+      try {
+        const parsed = parseText(src.text);
+        for (const msg of parsed.blockErrors || []) html += `<div class="fb ko"><b>${esc(src.name)}</b><span>${esc(msg)}</span></div>`;
+        raws = splitDecks(parsed);
+      }
       catch (e) { html += `<div class="fb ko"><b>${esc(src.name)}</b><span>${esc(e.message)}</span></div>`; continue; }
-      raws.forEach((raw, k) => {
-        const name = raws.length > 1 ? `${src.name} · paquet ${k + 1}` : src.name;
-        const { deck, errors, warnings } = normalizeDeck(raw, src.name.replace(/\.json$/i, ""));
+      raws.forEach((raw, k) => items.push({ raw, name: raws.length > 1 ? `${src.name} · paquet ${k + 1}` : src.name, file: src.name }));
+    }
+    // Les parties « (1/2) », « (2/2) » d'un même paquet sont réunies, même collées depuis plusieurs réponses.
+    {
+      mergeParts(items).forEach(({ raw, name, note, file }) => {
+        const { deck, errors, warnings } = normalizeDeck(raw, (file || name).replace(/\.json$/i, ""));
+        if (note) warnings.unshift(note);
         if (!deck) {
           html += `<div class="fb ko"><b>${esc(name)} : ${plural(errors.length, "erreur")}, rien n'est importé</b><ul>${errors.slice(0, 12).map(e => `<li>${esc(e)}</li>`).join("")}${errors.length > 12 ? `<li>… et ${errors.length - 12} autres</li>` : ""}</ul></div>`;
           return;
@@ -254,36 +263,42 @@ function viewImport() {
 
 /* ---------- prompt ---------- */
 function viewPrompt() {
-  const st = { source: "copie", count: 20, title: "" };
+  const st = { source: "prosit", count: 100, title: "" };
   $app.innerHTML = nav("generer") + `
   <section class="block">
     <h1 class="h1s">Générer un paquet avec Claude</h1>
     <ol class="steps compact">
       <li><b>Choisis ta source</b><span>et copie le prompt ci-dessous.</span></li>
-      <li><b>Ouvre Claude</b><span>joins ton PDF ou tes captures, colle le prompt, envoie.</span></li>
+      <li><b>Ouvre Claude</b><span>joins tes prosits, ton PDF ou tes captures, colle le prompt, envoie.</span></li>
       <li><b>Copie le bloc JSON</b><span>et colle-le dans <a href="#importer">Importer</a>.</span></li>
     </ol>
     <div class="sources" role="radiogroup" aria-label="Source des questions">
       ${Object.entries(SOURCES).map(([k, s]) => `<button role="radio" class="source" data-src="${k}" aria-checked="${k === st.source}"><b>${s.label}</b><span>${s.hint}</span></button>`).join("")}
     </div>
     <div class="row wrapf">
-      <label class="field" id="count-wrap" hidden>Nombre de questions <input type="number" id="count" min="5" max="60" value="20"></label>
-      <label class="field grow">Titre du paquet (facultatif) <input type="text" id="title" placeholder="ex. Mathématiques CCTL · session 2026"></label>
+      <label class="field" id="count-wrap">Nombre de questions <input type="number" id="count" min="5" max="300" step="5" value="100"></label>
+      <label class="field grow">Titre du paquet (facultatif) <input type="text" id="title" placeholder="ex. S.I · Sécurité et administration"></label>
     </div>
     <div class="promptbox">
       <div class="row"><span class="eyebrow">Prompt</span><span class="spacer"></span><button class="btn primary small" id="copy" data-label="Copier le prompt">Copier le prompt</button></div>
       <pre id="prompt" tabindex="0"></pre>
     </div>
-    <p class="muted small">Conseils : pour une copie longue, envoie un PDF par message. Si Claude coupe sa réponse, écris « continue » puis importe les blocs l'un après l'autre. L'import signale chaque erreur avec le numéro de la question.</p>
+    <p class="muted small" id="tips"></p>
   </section>`;
   const out = document.getElementById("prompt");
   const paint = () => {
     out.textContent = buildPrompt(st);
-    document.getElementById("count-wrap").hidden = st.source !== "cours";
+    const counted = !!SOURCES[st.source].counted;
+    document.getElementById("count-wrap").hidden = !counted;
+    const blocks = Math.ceil(st.count / BLOCK_SIZE);
+    document.getElementById("tips").textContent = (counted
+      ? `Claude écrira ${st.count} questions${blocks > 1 ? ` en ${blocks} blocs de ${BLOCK_SIZE} au plus` : ""}. Joins tous tes ${st.source === "prosit" ? "prosits retour" : "documents"} au même message. `
+      : "Pour une copie longue, envoie un PDF par message. ")
+      + "Si Claude s'arrête en route, écris « continue ». Colle ensuite toute la réponse dans Importer, ou chaque réponse l'une après l'autre dans la même zone : les blocs « (1/2) », « (2/2) » sont réunis en un seul paquet.";
     $app.querySelectorAll("[data-src]").forEach(b => b.setAttribute("aria-checked", b.dataset.src === st.source));
   };
   $app.querySelectorAll("[data-src]").forEach(b => b.onclick = () => { st.source = b.dataset.src; paint(); });
-  document.getElementById("count").oninput = e => { st.count = Math.max(1, Math.min(60, +e.target.value || 20)); paint(); };
+  document.getElementById("count").oninput = e => { st.count = Math.max(5, Math.min(300, Math.round(+e.target.value) || 100)); paint(); };
   document.getElementById("title").oninput = e => { st.title = e.target.value.trim().replace(/"/g, "'"); paint(); };
   const cp = document.getElementById("copy");
   cp.onclick = () => copy(out.textContent, cp);
