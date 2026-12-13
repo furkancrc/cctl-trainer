@@ -1,5 +1,5 @@
 import "./style.css";
-import { state, loadDecks, putDeck, deleteDeck, saveSettings, record, resetStats, loadBest, saveBest, askPersist, loadDraft, saveDraft, KEEP_DAYS } from "./store.js";
+import { state, loadDecks, putDeck, deleteDeck, saveSettings, record, resetStats, loadBest, saveBest, askPersist, loadDraft, saveDraft, KEEP_DAYS, loadSession, saveSession, clearSession } from "./store.js";
 import { parseText, splitDecks, mergeParts, normalizeDeck, exportDeck } from "./format.js";
 import { rich, esc, img, line } from "./render.js";
 import { EXAMPLE_DECK, SOURCES, BLOCK_SIZE, buildPrompt } from "./content.js";
@@ -132,7 +132,14 @@ function viewHome() {
     `<button class="mode" data-mode="${id}" ${off ? "disabled" : ""}><span class="ic">${ic}</span><span class="mtxt"><b>${title}</b><span>${desc}</span></span><span class="go">${go}</span></button>`;
   const selTitle = sel.size === 0 ? "Aucun paquet sélectionné" : sel.size === 1 ? state.decks.find(d => sel.has(d.id)).title : `Mixte · ${sel.size} paquets`;
 
-  $app.innerHTML = nav("") + `
+  const sess = sessionInfo();
+  $app.innerHTML = nav("") + (sess ? `
+  <section class="resume">
+    <div class="rtxt"><span class="eyebrow">En cours</span><b>${esc(sess)}</b></div>
+    <span class="spacer"></span>
+    <button class="btn ghost" id="drop-sess">Abandonner</button>
+    <button class="btn primary big" id="resume">Reprendre</button>
+  </section>` : "") + `
   <section class="block">
     <div class="shead"><h2>Mes paquets</h2><span class="count">(${String(decks.length).padStart(2, "0")})</span><span class="spacer"></span>
       <button class="btn small ghost" id="all">${sel.size === decks.length ? "Tout désélectionner" : "Tout sélectionner"}</button>
@@ -181,6 +188,10 @@ function viewHome() {
   document.getElementById("reset").onclick = () => (document.getElementById("reset-box").hidden = false);
   document.getElementById("reset-no").onclick = () => (document.getElementById("reset-box").hidden = true);
   document.getElementById("reset-yes").onclick = () => { resetStats(); toast("Progression effacée"); viewHome(); };
+  if (sess) {
+    document.getElementById("resume").onclick = resumeSession;
+    document.getElementById("drop-sess").onclick = () => { clearSession(); viewHome(); };
+  }
   $app.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
     const m = b.dataset.mode;
     if (m === "learn") startLearn(cards, "quiz", "Apprendre par paquets");
@@ -470,6 +481,7 @@ function startLearn(cards, kind, title) {
 function loadBatch() {
   const b = LS.batches[LS.bi];
   Object.assign(LS, { queue: b.slice(), need: new Map(b.map(c => [c, 1])), failed: new Set(), mastered: new Set(), firstOk: 0 });
+  saveLS();
   nextCard();
 }
 const pips = () => LS.batches[LS.bi].map(c => `<i class="${LS.mastered.has(c) ? "done" : LS.failed.has(c) ? "bad" : ""}"></i>`).join("");
@@ -498,6 +510,7 @@ function nextCard() {
     } else {
       LS.failed.add(c); LS.need.set(c, S.strict ? 2 : 1); LS.queue.push(c);
     }
+    saveLS();
     const title = ok ? (LS.need.get(c) > 0 ? "Juste · encore une fois" : "Juste") : "Raté · elle reviendra";
     zone.innerHTML = feedbackHTML(c, LS.kind === "cards" ? (ok ? true : false) : ok, perm, title) +
       `<div class="actions"><button class="btn primary" id="next">${LS.queue.length ? "Continuer" : "Terminer le paquet"}</button><span class="kbd">Entrée</span></div>`;
@@ -535,6 +548,7 @@ function nextCard() {
 }
 function batchDone() {
   const b = LS.batches[LS.bi], last = LS.bi === LS.batches.length - 1;
+  if (last) clearSession();
   $app.innerHTML = learnHeader() + `<article class="card">
     <span class="eyebrow">Paquet ${LS.bi + 1} sur ${LS.batches.length} maîtrisé</span>
     <h2>${LS.firstOk === b.length ? "Sans faute" : `${LS.firstOk}/${b.length} du premier coup`}</h2>
@@ -558,6 +572,7 @@ function startExam(cards) {
   stopAll();
   const list = S.shuffle ? shuffle(cards) : cards.slice();
   EX = { list, i: 0, answers: new Map(), perms: new Map(list.map(c => [c, permFor(c)])), multiDeck: new Set(cards.map(c => c.deckId)).size > 1 };
+  saveEX();
   examCard();
 }
 function examCard() {
@@ -576,7 +591,7 @@ function examCard() {
   const toggle = i => {
     if (i < 0 || i >= perm.length) return;
     sel = c.type === "multiple" ? (sel.includes(i) ? sel.filter(x => x !== i) : sel.concat(i)) : (sel[0] === i ? [] : [i]);
-    EX.answers.set(c, sel); paint();
+    EX.answers.set(c, sel); paint(); saveEX();
   };
   document.querySelectorAll(".opt").forEach(b => b.onclick = () => toggle(+b.dataset.i));
   document.getElementById("zone").innerHTML = `<div class="actions">
@@ -584,7 +599,7 @@ function examCard() {
     <button class="btn primary" id="nxt">${last ? "Rendre la copie" : "Suivante"}</button>
     <span class="spacer"></span><button class="btn ghost" id="end">Rendre maintenant</button></div>
     <span class="kbd">1–${perm.length} · Entrée · ←</span>`;
-  const go = d => { EX.i += d; examCard(); };
+  const go = d => { EX.i += d; saveEX(); examCard(); };
   document.getElementById("prev").onclick = () => go(-1);
   document.getElementById("nxt").onclick = () => last ? examEnd() : go(1);
   document.getElementById("end").onclick = examEnd;
@@ -605,6 +620,7 @@ function examEnd() {
       return { c, ok, blank: !a.length };
     });
     EX.graded = true;
+    clearSession();
   }
   const res = EX.res, good = res.filter(r => r.ok).length, wrong = res.filter(r => !r.ok).map(r => r.c);
   const note = (good / res.length * 20).toFixed(2).replace(".", ",");
@@ -635,6 +651,47 @@ function examReview(r) {
   document.getElementById("back").onclick = examEnd;
   keyHandler = e => { if (e.key === "Escape" || e.key === "Backspace") { e.preventDefault(); examEnd(); } };
   window.scrollTo(0, 0);
+}
+
+/* ---------- reprise d'une révision ou d'un examen ---------- */
+const keys = a => a.map(keyOf);
+function saveLS() {
+  if (!LS) return;
+  saveSession({ type: "learn", kind: LS.kind, title: LS.title, batches: LS.batches.map(keys), bi: LS.bi, answered: LS.answered, multiDeck: LS.multiDeck,
+    queue: keys(LS.queue), need: [...LS.need].map(([c, n]) => [keyOf(c), n]), failed: keys([...LS.failed]), mastered: keys([...LS.mastered]), firstOk: LS.firstOk });
+}
+function saveEX() {
+  if (!EX || EX.graded) return;
+  saveSession({ type: "exam", list: keys(EX.list), i: EX.i, answers: [...EX.answers].map(([c, a]) => [keyOf(c), a]),
+    perms: [...EX.perms].map(([c, p]) => [keyOf(c), p]), multiDeck: EX.multiDeck });
+}
+// Session enregistrée encore valable (ses questions existent toujours, inchangées) ?
+function validSession() {
+  const s = loadSession();
+  if (!s) return null;
+  const byKey = new Map(cardsOf(state.decks.map(d => d.id)).map(c => [keyOf(c), c]));
+  const all = s.type === "learn" ? s.batches.flat() : s.list || [];
+  const okPerms = s.type !== "exam" || s.perms.every(([k, p]) => byKey.get(k)?.choices.length === p.length);
+  if (!all.length || all.some(k => !byKey.has(k)) || !okPerms) { clearSession(); return null; }
+  return { s, get: k => byKey.get(k) };
+}
+function sessionInfo() {
+  const v = validSession(); if (!v) return "";
+  const { s } = v;
+  return s.type === "learn" ? `${s.title} · paquet ${s.bi + 1}/${s.batches.length}` : `Examen blanc · question ${s.i + 1}/${s.list.length}`;
+}
+function resumeSession() {
+  const v = validSession(); if (!v) return viewHome();
+  const { s, get } = v;
+  stopAll();
+  if (s.type === "learn") {
+    LS = { kind: s.kind, title: s.title, batches: s.batches.map(b => b.map(get)), bi: s.bi, answered: s.answered, multiDeck: s.multiDeck,
+      queue: s.queue.map(get), need: new Map(s.need.map(([k, n]) => [get(k), n])), failed: new Set(s.failed.map(get)), mastered: new Set(s.mastered.map(get)), firstOk: s.firstOk };
+    nextCard();
+  } else {
+    EX = { list: s.list.map(get), i: s.i, answers: new Map(s.answers.map(([k, a]) => [get(k), a])), perms: new Map(s.perms.map(([k, p]) => [get(k), p])), multiDeck: s.multiDeck };
+    examCard();
+  }
 }
 
 /* ---------- sprint ---------- */

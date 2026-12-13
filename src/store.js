@@ -99,3 +99,13 @@ export function saveDraft(patch) {
     try { localStorage.setItem(DRAFT, JSON.stringify({ at: Date.now(), data })); } catch { /* */ }
   }
 }
+
+/* Révision ou examen blanc en cours, repris au retour (14 jours). */
+const SESSION = "cctl.session.v1";
+export function loadSession() {
+  const d = load(SESSION, null);
+  if (!d || Date.now() - d.at > TTL) { clearSession(); return null; }
+  return d.data;
+}
+export const saveSession = data => save(SESSION, { at: Date.now(), data });
+export function clearSession() { try { localStorage.removeItem(SESSION); } catch { /* */ } }
