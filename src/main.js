@@ -59,7 +59,7 @@ function stopAll() { if (timerId) clearInterval(timerId); timerId = null; keyHan
 function nav(active) {
   const link = (h, label, cls = "") => `<a href="#${h}" class="${cls} ${active === h ? "on" : ""}">${label}</a>`;
   return `<header class="topbar">
-    <a href="#" class="brand">CCTL Trainer<span class="logo" aria-hidden="true">QCM · <span>A</span>BCD</span></a>
+    <a href="#" class="brand" aria-label="CCTL Trainer, accueil"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" fill="currentColor"/><path d="M22.4 10.2A8.6 8.6 0 1 0 22.4 21.8" fill="none" stroke="var(--bg)" stroke-width="3.4"/><circle cx="20" cy="16" r="2.6" fill="var(--bg)"/></svg><span class="word">CCTL<i>—</i>Trainer</span><span class="logo" aria-hidden="true">(QCM)</span></a>
     <nav>${link("", "Mes paquets")}${link("ajouter", "Ajouter un paquet +", "cta")}<button class="theme" id="theme" aria-label="Passer en mode ${document.documentElement.dataset.theme === "dark" ? "clair" : "sombre"}" title="Mode clair / sombre"></button></nav>
   </header>`;
 }

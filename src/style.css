@@ -64,9 +64,11 @@ button { font: inherit; color: inherit; cursor: pointer }
 
 /* Barre du haut */
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 10px 18px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--line) }
-.brand { display: inline-flex; align-items: baseline; gap: 12px; font-weight: 600; font-size: .95rem; letter-spacing: -.01em; text-transform: uppercase; color: var(--fg); text-decoration: none }
-.logo { font-family: var(--f-mono); font-size: .7rem; font-weight: 400; color: var(--muted); letter-spacing: .04em }
-.logo span { color: var(--fg) }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none }
+.mark { width: 26px; height: 26px; flex: none; display: block }
+.brand .word { font-weight: 600; font-size: 1.05rem; letter-spacing: -.04em; text-transform: uppercase; line-height: 1 }
+.brand .word i { font-style: normal; font-weight: 400; margin-inline: 2px }
+.logo { font-family: var(--f-mono); font-size: .68rem; color: var(--muted); letter-spacing: .04em; align-self: flex-start }
 .topbar nav { display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: center }
 .topbar nav a { text-decoration: none; color: var(--muted); font-size: .9rem }
 .topbar nav a:hover, .topbar nav a.on { color: var(--fg) }
