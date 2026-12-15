@@ -6,7 +6,9 @@ En ligne sur https://cctl.ciraci.fr
 - **Modes** : apprendre par paquets (5 à 20 cartes), cartes recto verso, points faibles, examen blanc noté sur 20, sprint de 5 minutes.
 - **Mixte** : coche plusieurs paquets pour les réviser ensemble.
 - **Questions** : importées en JSON (collées ou en fichiers). La page « Ajouter un paquet » guide en 3 étapes : choisir son document, copier le prompt en ouvrant Claude, coller sa réponse. Le prompt qui fait produire ce JSON à Claude à partir d'une copie de CCTL corrigée (traduite en français si elle est en anglais), de prosits retour, d'un cours ou d'une liste de questions.
-- **Données** : tout reste dans le navigateur (IndexedDB pour les paquets, localStorage pour la progression). Aucun serveur applicatif, aucun compte.
+- **Catalogue** : les paquets mis en ligne par l'admin apparaissent sur l'accueil de tous les visiteurs, qui les ajoutent à leurs paquets en un clic.
+- **Admin** : page `/#admin` (sans lien dans le site), protégée par le mot de passe `ADMIN_TOKEN` défini côté serveur. Seul le porteur du mot de passe peut mettre en ligne ou retirer un paquet.
+- **Données** : la progression et les paquets des visiteurs restent dans leur navigateur (IndexedDB, localStorage) ; seul le catalogue est stocké sur le serveur, dans `DATA_DIR`.
 
 ## Format `cctl-trainer/v1`
 
@@ -47,7 +49,8 @@ Les paquets dont le titre finit par « (1/2) », « (2/2) »… sont réunis en 
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173
+ADMIN_TOKEN=secret PORT=8080 npm run server   # API + catalogue (données dans ./data)
+npm run dev      # http://localhost:5173 (relaie /api vers le port 8080)
 npm run build    # dist/
 ```
 
@@ -57,4 +60,6 @@ Ne pas committer de paquets personnels : le dossier `paquets/` est ignoré.
 
 ## Déploiement (Coolify)
 
-Image Docker multi-étapes (`Dockerfile`) : build Vite puis nginx sur le port **80**. Health check : `GET /healthz` → `200`.
+Image Docker multi-étapes (`Dockerfile`) : build Vite puis petit serveur Node (`server/index.js`, sans dépendance) sur le port **80**. Health check : `GET /healthz` → `200`.
+
+À régler dans Coolify : la variable d'environnement **`ADMIN_TOKEN`** (ton mot de passe admin, long et secret) et un **volume persistant monté sur `/data`**, sinon le catalogue est perdu à chaque déploiement.

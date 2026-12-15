@@ -4,3 +4,4 @@ dist
 *.local
 # Paquets de questions personnels : à importer dans l'app, jamais à committer
 paquets/
+data/

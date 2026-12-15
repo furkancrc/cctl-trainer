@@ -339,3 +339,11 @@ legend { float: none; width: auto; padding: 0 8px; margin: 0 0 0 -8px; backgroun
 .resume .btn.primary:hover { background: transparent; color: var(--bg) }
 .resume .btn.ghost { color: color-mix(in srgb, var(--bg) 70%, transparent) }
 .resume .btn.ghost:hover { color: var(--bg) }
+
+/* Carte de révision centrée */
+.card { margin-inline: auto }
+
+/* Catalogue et admin */
+.deckrow.cat { grid-template-columns: minmax(0, 1fr) auto }
+.cdesc { font-size: .95rem }
+@media (max-width: 560px) { .deckrow.cat { grid-template-columns: minmax(0, 1fr) } .deckrow.cat .dact { grid-column: 1 } }

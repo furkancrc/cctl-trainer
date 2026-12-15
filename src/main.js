@@ -2,6 +2,7 @@ import "./style.css";
 import { state, loadDecks, putDeck, deleteDeck, saveSettings, record, resetStats, loadBest, saveBest, askPersist, loadDraft, saveDraft, KEEP_DAYS, loadSession, saveSession, clearSession } from "./store.js";
 import { parseText, splitDecks, mergeParts, normalizeDeck, exportDeck } from "./format.js";
 import { rich, esc, img, line } from "./render.js";
+import { lib, loadLibrary, fetchDeck, adminToken, setAdminToken, checkAdmin, publishDeck, unpublishDeck } from "./library.js";
 import { EXAMPLE_DECK, SOURCES, BLOCK_SIZE, buildPrompt } from "./content.js";
 
 const $app = document.getElementById("app");
@@ -67,6 +68,7 @@ function route() {
   stopAll();
   const h = location.hash.replace(/^#\/?/, "");
   if (["ajouter", "importer", "generer"].includes(h)) viewAdd();
+  else if (h === "admin") viewAdmin();
   else viewHome();
   window.scrollTo(0, 0);
 }
@@ -81,6 +83,103 @@ document.addEventListener("click", e => {
   b.setAttribute("aria-label", `Passer en mode ${t === "dark" ? "clair" : "sombre"}`);
   document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#0c0c0c" : "#ecebe7";
 });
+
+/* ---------- catalogue public (paquets mis en ligne par l'admin) ---------- */
+function catalogueHTML() {
+  if (!lib.items.length) return "";
+  const row = c => {
+    const have = state.decks.some(d => d.id === c.id);
+    return `<li class="deckrow cat">
+      <div class="dinfo"><span class="dtitle">${esc(c.title)}</span>
+        <span class="dmeta">${c.subject ? esc(c.subject) + " · " : ""}${plural(c.count, "question")}</span>
+        ${c.description ? `<span class="muted cdesc">${esc(c.description)}</span>` : ""}</div>
+      <div class="dact"><button class="btn small ${have ? "" : "primary"}" data-take="${esc(c.id)}">${have ? "Mettre à jour" : "Ajouter à mes paquets"}</button></div>
+    </li>`;
+  };
+  return `<section class="block">
+    <div class="shead"><h2>Catalogue</h2><span class="count">(${String(lib.items.length).padStart(2, "0")})</span><span class="spacer"></span><span class="muted">Paquets prêts à réviser</span></div>
+    <ul class="decks">${lib.items.map(row).join("")}</ul>
+  </section>`;
+}
+function bindCatalogue(redraw) {
+  $app.querySelectorAll("[data-take]").forEach(b => b.onclick = async () => {
+    b.disabled = true; b.textContent = "Ajout…";
+    try {
+      const { deck } = normalizeDeck(await fetchDeck(b.dataset.take));
+      await putDeck(deck);
+      S.selected = [...new Set(S.selected.concat(deck.id))]; saveSettings();
+      toast("Paquet ajouté"); redraw();
+    } catch (e) { b.disabled = false; b.textContent = "Réessayer"; toast(e.message || "Échec de l'ajout"); }
+  });
+}
+
+/* ---------- espace admin : mise en ligne des paquets (mot de passe côté serveur) ---------- */
+async function viewAdmin() {
+  const draw = async (msg = "") => {
+    await loadLibrary();
+    const logged = adminToken();
+    $app.innerHTML = nav("admin") + `
+    <section class="block"><h1 class="h1s">Admin</h1><p class="lead">Les paquets mis en ligne ici apparaissent dans le catalogue de tous les visiteurs.</p></section>
+    ${msg ? `<div class="fb ko" role="alert"><span>${esc(msg)}</span></div>` : ""}
+    ${logged ? `
+    <section class="block wstep">
+      <div class="whead"><span class="wnum">(01)</span><h2>Mettre en ligne</h2></div>
+      <label class="drop big" id="adrop" for="afile"><b>Dépose ici tes fichiers .json</b><span>ou clique pour les choisir</span>
+        <input type="file" id="afile" accept=".json,application/json,.txt" multiple hidden></label>
+      <div id="areport"></div>
+    </section>
+    <section class="block">
+      <div class="shead"><h2>En ligne</h2><span class="count">(${String(lib.items.length).padStart(2, "0")})</span><span class="spacer"></span><button class="btn small ghost" id="logout">Se déconnecter</button></div>
+      ${lib.items.length ? `<ul class="decks">${lib.items.map(c => `<li class="deckrow cat"><div class="dinfo"><span class="dtitle">${esc(c.title)}</span><span class="dmeta">${c.subject ? esc(c.subject) + " · " : ""}${plural(c.count, "question")}</span></div>
+        <div class="dact"><button class="btn small danger" data-unpub="${esc(c.id)}">Retirer</button></div></li>`).join("")}</ul>` : `<p class="muted">Rien en ligne pour l'instant.</p>`}
+    </section>` : `
+    <form class="block wstep" id="alogin">
+      <div class="whead"><span class="wnum">(00)</span><h2>Connexion</h2></div>
+      <label class="field"><span>Mot de passe admin</span><input type="password" id="apw" autocomplete="current-password" required></label>
+      <div class="actions"><button class="btn primary" type="submit">Entrer</button></div>
+    </form>`}`;
+
+    if (!logged) {
+      document.getElementById("alogin").onsubmit = async e => {
+        e.preventDefault();
+        setAdminToken(document.getElementById("apw").value);
+        try { await checkAdmin(); draw(); } catch (err) { setAdminToken(""); draw(err.message); }
+      };
+      return;
+    }
+    document.getElementById("logout").onclick = () => { setAdminToken(""); draw(); };
+    $app.querySelectorAll("[data-unpub]").forEach(b => b.onclick = async () => {
+      if (!confirm("Retirer ce paquet du catalogue ?")) return;
+      try { await unpublishDeck(b.dataset.unpub); toast("Paquet retiré"); draw(); } catch (e) { toast(e.message); }
+    });
+    const report = document.getElementById("areport");
+    const upload = async files => {
+      let html = "";
+      const items = [];
+      for (const f of files) {
+        try {
+          const parsed = parseText(await f.text());
+          splitDecks(parsed).forEach(raw => items.push({ raw, file: f.name }));
+        } catch (e) { html += `<div class="fb ko"><b>${esc(f.name)}</b><span>${esc(e.message)}</span></div>`; }
+      }
+      let done = 0;
+      for (const { raw, note, file } of mergeParts(items.map(i => ({ ...i, name: i.file })))) {
+        const { deck, errors } = normalizeDeck(raw, (file || "").replace(/\.json$/i, ""));
+        if (!deck) { html += `<div class="fb ko"><b>${esc(file)}</b><ul>${errors.slice(0, 8).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`; continue; }
+        try { await publishDeck(deck); done++; html += `<div class="fb ok"><b>${esc(deck.title)}</b><span>${plural(deck.questions.length, "question")} en ligne</span></div>`; }
+        catch (e) { if (/mot de passe/i.test(e.message)) { setAdminToken(""); return draw(e.message); } html += `<div class="fb ko"><b>${esc(deck.title)}</b><span>${esc(e.message)}</span></div>`; }
+      }
+      report.innerHTML = html;
+      if (done) { await loadLibrary(); toast(`${plural(done, "paquet")} en ligne`); setTimeout(() => draw(), 900); }
+    };
+    document.getElementById("afile").onchange = e => upload([...e.target.files]);
+    const zone = document.getElementById("adrop");
+    zone.ondragover = e => { e.preventDefault(); zone.classList.add("over"); };
+    zone.ondragleave = () => zone.classList.remove("over");
+    zone.ondrop = e => { e.preventDefault(); zone.classList.remove("over"); upload([...e.dataTransfer.files]); };
+  };
+  draw();
+}
 
 /* ---------- accueil ---------- */
 function viewHome() {
@@ -101,8 +200,10 @@ function viewHome() {
       <li><b>Envoie-le à Claude</b><span>Le prompt est copié pour toi.</span></li>
       <li><b>Dépose son fichier</b><span>Et c'est prêt à réviser.</span></li>
     </ol>
+    ${catalogueHTML()}
     ${state.storageOk ? "" : `<p class="fb ko">Ce navigateur bloque le stockage local : les paquets importés seront perdus en fermant la page.</p>`}`;
     document.getElementById("example").onclick = importExample;
+    bindCatalogue(viewHome);
     return;
   }
 
@@ -146,6 +247,7 @@ function viewHome() {
       <a class="btn small" href="#ajouter">Ajouter un paquet +</a></div>
         <ul class="decks">${decks.map(row).join("")}</ul>
   </section>
+  ${catalogueHTML()}
   <section class="block">
     <div class="shead"><h2>S'entraîner</h2><span class="count">(${String(cards.length).padStart(2, "0")})</span><span class="spacer"></span><span class="chip">${esc(selTitle)} · ${plural(cards.length, "question")}</span></div>
     <div class="modes">
@@ -169,6 +271,7 @@ function viewHome() {
   <div class="fb ko" id="reset-box" hidden><span>Effacer la progression de tous les paquets ? Les paquets sont conservés.</span>
     <div class="actions"><button class="btn small danger" id="reset-yes">Effacer</button><button class="btn small ghost" id="reset-no">Annuler</button></div></div>`;
 
+  bindCatalogue(viewHome);
   $app.querySelectorAll("[data-pick]").forEach(c => c.onchange = () => {
     const id = c.dataset.pick;
     S.selected = c.checked ? [...new Set(S.selected.concat(id))] : S.selected.filter(x => x !== id);
@@ -748,4 +851,4 @@ function sprintEnd() {
 
 /* ---------- démarrage ---------- */
 askPersist();
-loadDecks().then(route);
+Promise.all([loadDecks(), loadLibrary()]).then(route);
