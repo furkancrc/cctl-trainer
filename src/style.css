@@ -347,3 +347,21 @@ legend { float: none; width: auto; padding: 0 8px; margin: 0 0 0 -8px; backgroun
 .deckrow.cat { grid-template-columns: minmax(0, 1fr) auto }
 .cdesc { font-size: .95rem }
 @media (max-width: 560px) { .deckrow.cat { grid-template-columns: minmax(0, 1fr) } .deckrow.cat .dact { grid-column: 1 } }
+
+/* ---------- Plus sobre : titres discrets, moins de texte ---------- */
+h1, h2, h3 { text-transform: none; letter-spacing: -.02em; line-height: 1.15; font-weight: 600 }
+h1, .h1s { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.1 }
+.hero h1 { max-width: 20ch }
+h2 { font-size: clamp(1.3rem, 2.4vw, 1.7rem) }
+.shead { align-items: center; padding-bottom: 0 }
+.shead .count, .wnum { display: none }
+.eyebrow, legend { font-size: .85rem; letter-spacing: .04em }
+.lead { font-size: 1.1rem }
+.dmeta, .chip { font-family: var(--f-body); text-transform: none; letter-spacing: 0; font-size: .92rem }
+.mtxt b { font-size: 1.2rem; text-transform: none; letter-spacing: -.01em }
+.mtxt span { display: none }
+.mode .ic { font-size: 1.1rem }
+.resume .rtxt b { font-size: 1.2rem }
+.big:not(.btn) { font-size: clamp(3rem, 9vw, 5rem) }
+.wrap { gap: 28px }
+.dtitle { font-size: 1.05rem }

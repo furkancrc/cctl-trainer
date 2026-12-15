@@ -91,13 +91,12 @@ function catalogueHTML() {
     const have = state.decks.some(d => d.id === c.id);
     return `<li class="deckrow cat">
       <div class="dinfo"><span class="dtitle">${esc(c.title)}</span>
-        <span class="dmeta">${c.subject ? esc(c.subject) + " · " : ""}${plural(c.count, "question")}</span>
-        ${c.description ? `<span class="muted cdesc">${esc(c.description)}</span>` : ""}</div>
+        <span class="dmeta">${c.subject ? esc(c.subject) + " · " : ""}${plural(c.count, "question")}</span></div>
       <div class="dact"><button class="btn small ${have ? "" : "primary"}" data-take="${esc(c.id)}">${have ? "Mettre à jour" : "Ajouter à mes paquets"}</button></div>
     </li>`;
   };
   return `<section class="block">
-    <div class="shead"><h2>Catalogue</h2><span class="count">(${String(lib.items.length).padStart(2, "0")})</span><span class="spacer"></span><span class="muted">Paquets prêts à réviser</span></div>
+    <div class="shead"><h2>Catalogue</h2><span class="count">(${String(lib.items.length).padStart(2, "0")})</span></div>
     <ul class="decks">${lib.items.map(row).join("")}</ul>
   </section>`;
 }
