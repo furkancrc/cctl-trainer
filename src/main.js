@@ -22,7 +22,6 @@ function cardsOf(deckIds) {
   return state.decks.filter(d => deckIds.includes(d.id))
     .flatMap(d => d.questions.map(q => ({ ...q, deckId: d.id, deckTitle: d.title })));
 }
-const selectedCards = () => cardsOf(S.selected);
 const weakCards = cards => cards.filter(c => { const s = stat(c); return s && (s.last === false || (s.w > 0 && s.streak < 2)); });
 
 function toast(msg) {
@@ -69,6 +68,7 @@ function route() {
   const h = location.hash.replace(/^#\/?/, "");
   if (["ajouter", "importer", "generer"].includes(h)) viewAdd();
   else if (h === "admin") viewAdmin();
+  else if (/^paquet\//.test(h)) viewDeck(decodeURIComponent(h.slice(7)));
   else viewHome();
   window.scrollTo(0, 0);
 }
@@ -206,31 +206,18 @@ function viewHome() {
     return;
   }
 
-  const sel = new Set(S.selected);
-  const cards = selectedCards();
-  const weak = weakCards(cards);
-  const nb = Math.ceil(cards.length / S.size) || 0;
   const row = d => {
     const dc = cardsOf([d.id]);
     const g = dc.filter(c => stat(c)?.last === true).length, r = dc.filter(c => stat(c)?.last === false).length;
-    return `<li class="deckrow ${sel.has(d.id) ? "on" : ""}">
-      <label class="pick"><input type="checkbox" data-pick="${esc(d.id)}" ${sel.has(d.id) ? "checked" : ""} aria-label="Sélectionner ${esc(d.title)}"></label>
+    return `<li><a class="deckrow" href="#paquet/${encodeURIComponent(d.id)}">
       <div class="dinfo">
         <span class="dtitle">${esc(d.title)}</span>
         <span class="dmeta">${d.subject ? esc(d.subject) + " · " : ""}${plural(d.questions.length, "question")} · ${g} acquise${g > 1 ? "s" : ""} · ${r} à revoir</span>
         <span class="bar"><i class="g" style="width:${g / dc.length * 100}%"></i><i class="r" style="width:${r / dc.length * 100}%"></i></span>
       </div>
-      <div class="dact">
-        <button class="btn small" data-export="${esc(d.id)}">Exporter</button>
-        <button class="btn small danger" data-del="${esc(d.id)}">Supprimer</button>
-      </div>
-      <div class="confirm" data-confirm="${esc(d.id)}" hidden>Supprimer « ${esc(d.title)} » et sa progression ?
-        <button class="btn small danger" data-del-yes="${esc(d.id)}">Supprimer</button><button class="btn small ghost" data-del-no="${esc(d.id)}">Annuler</button></div>
-    </li>`;
+      <span class="go">Ouvrir</span>
+    </a></li>`;
   };
-  const mode = (id, ic, title, desc, go, off) =>
-    `<button class="mode" data-mode="${id}" ${off ? "disabled" : ""}><span class="ic">${ic}</span><span class="mtxt"><b>${title}</b><span>${desc}</span></span><span class="go">${go}</span></button>`;
-  const selTitle = sel.size === 0 ? "Aucun paquet sélectionné" : sel.size === 1 ? state.decks.find(d => sel.has(d.id)).title : `Mixte · ${sel.size} paquets`;
 
   const sess = sessionInfo();
   $app.innerHTML = nav("") + (sess ? `
@@ -242,13 +229,48 @@ function viewHome() {
   </section>` : "") + `
   <section class="block">
     <div class="shead"><h2>Mes paquets</h2><span class="count">(${String(decks.length).padStart(2, "0")})</span><span class="spacer"></span>
-      <button class="btn small ghost" id="all">${sel.size === decks.length ? "Tout désélectionner" : "Tout sélectionner"}</button>
       <a class="btn small" href="#ajouter">Ajouter un paquet +</a></div>
-        <ul class="decks">${decks.map(row).join("")}</ul>
+    <p class="muted small">Choisis un paquet pour lancer tes exercices.</p>
+    <ul class="decks">${decks.map(row).join("")}${decks.length > 1 ? `<li><a class="deckrow" href="#paquet/tous"><div class="dinfo"><span class="dtitle">Tous les paquets mélangés</span><span class="dmeta">${plural(decks.length, "paquet")} · ${plural(cardsOf(decks.map(d => d.id)).length, "question")}</span></div><span class="go">Ouvrir</span></a></li>` : ""}</ul>
   </section>
   ${catalogueHTML()}
+  <div class="foot"><span>Tes paquets restent ${KEEP_DAYS} jours dans ce navigateur après ta dernière visite.</span>
+    <button class="btn small ghost" id="reset">Remettre la progression à zéro</button></div>
+  <div class="fb ko" id="reset-box" hidden><span>Effacer la progression de tous les paquets ? Les paquets sont conservés.</span>
+    <div class="actions"><button class="btn small danger" id="reset-yes">Effacer</button><button class="btn small ghost" id="reset-no">Annuler</button></div></div>`;
+
+  bindCatalogue(viewHome);
+  document.getElementById("reset").onclick = () => (document.getElementById("reset-box").hidden = false);
+  document.getElementById("reset-no").onclick = () => (document.getElementById("reset-box").hidden = true);
+  document.getElementById("reset-yes").onclick = () => { resetStats(); toast("Progression effacée"); viewHome(); };
+  if (sess) {
+    document.getElementById("resume").onclick = resumeSession;
+    document.getElementById("drop-sess").onclick = () => { clearSession(); viewHome(); };
+  }
+}
+
+/* ---------- page d'un paquet : ses exercices ---------- */
+function viewDeck(id) {
+  const all = id === "tous";
+  const deck = all ? null : state.decks.find(d => d.id === id);
+  if (!all && !deck) { location.hash = ""; return; }
+  const ids = all ? state.decks.map(d => d.id) : [deck.id];
+  const cards = cardsOf(ids);
+  const weak = weakCards(cards);
+  const nb = Math.ceil(cards.length / S.size) || 0;
+  const title = all ? "Tous les paquets mélangés" : deck.title;
+  const g = cards.filter(c => stat(c)?.last === true).length, r = cards.filter(c => stat(c)?.last === false).length;
+  const mode = (id, ic, t, desc, go, off) =>
+    `<button class="mode" data-mode="${id}" ${off ? "disabled" : ""}><span class="ic">${ic}</span><span class="mtxt"><b>${t}</b><span>${desc}</span></span><span class="go">${go}</span></button>`;
+
+  $app.innerHTML = nav("") + `
   <section class="block">
-    <div class="shead"><h2>S'entraîner</h2><span class="count">(${String(cards.length).padStart(2, "0")})</span><span class="spacer"></span><span class="chip">${esc(selTitle)} · ${plural(cards.length, "question")}</span></div>
+    <a class="back" href="#">← Mes paquets</a>
+    <h1 class="h1s">${esc(title)}</h1>
+    <p class="muted">${!all && deck.subject ? esc(deck.subject) + " · " : ""}${plural(cards.length, "question")} · ${g} acquise${g > 1 ? "s" : ""} · ${r} à revoir</p>
+  </section>
+  <section class="block">
+    <div class="shead"><h2>S'entraîner</h2></div>
     <div class="modes">
       ${mode("learn", S.size, "Apprendre par paquets", `Paquets de ${S.size}. Une carte ratée repart en fin de paquet jusqu'à ce qu'elle soit juste.`, plural(nb, "paquet"), !cards.length)}
       ${mode("cards", "⇄", "Cartes recto verso", "Lis, retourne la carte, et dis-toi honnêtement si tu savais.", plural(nb, "paquet"), !cards.length)}
@@ -265,34 +287,19 @@ function viewHome() {
     <label class="chk"><input type="checkbox" id="o-opts" ${S.shuffleOpts ? "checked" : ""}> Propositions mélangées</label>
     <label class="chk"><input type="checkbox" id="o-strict" ${S.strict ? "checked" : ""}> Carte ratée : 2 bonnes réponses d'affilée</label>
   </fieldset>
-  <div class="foot"><span>Tes paquets restent ${KEEP_DAYS} jours dans ce navigateur après ta dernière visite.</span>
-    <button class="btn small ghost" id="reset">Remettre la progression à zéro</button></div>
-  <div class="fb ko" id="reset-box" hidden><span>Effacer la progression de tous les paquets ? Les paquets sont conservés.</span>
-    <div class="actions"><button class="btn small danger" id="reset-yes">Effacer</button><button class="btn small ghost" id="reset-no">Annuler</button></div></div>`;
+  ${all ? "" : `<div class="foot"><span>Gérer ce paquet</span>
+    <span class="dact"><button class="btn small" id="export">Exporter</button><button class="btn small danger" id="del">Supprimer</button></span></div>
+  <div class="fb ko" id="confirm" hidden><span>Supprimer « ${esc(deck.title)} » et sa progression ?</span>
+    <div class="actions"><button class="btn small danger" id="del-yes">Supprimer</button><button class="btn small ghost" id="del-no">Annuler</button></div></div>`}`;
 
-  bindCatalogue(viewHome);
-  $app.querySelectorAll("[data-pick]").forEach(c => c.onchange = () => {
-    const id = c.dataset.pick;
-    S.selected = c.checked ? [...new Set(S.selected.concat(id))] : S.selected.filter(x => x !== id);
-    saveSettings(); viewHome();
-  });
-  document.getElementById("all").onclick = () => { S.selected = sel.size === decks.length ? [] : decks.map(d => d.id); saveSettings(); viewHome(); };
-  $app.querySelectorAll("[data-export]").forEach(b => b.onclick = () => {
-    const d = state.decks.find(x => x.id === b.dataset.export);
-    download(`${d.id}.json`, exportDeck(d));
-  });
-  $app.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { $app.querySelector(`[data-confirm="${CSS.escape(b.dataset.del)}"]`).hidden = false; });
-  $app.querySelectorAll("[data-del-no]").forEach(b => b.onclick = () => { $app.querySelector(`[data-confirm="${CSS.escape(b.dataset.delNo)}"]`).hidden = true; });
-  $app.querySelectorAll("[data-del-yes]").forEach(b => b.onclick = async () => { await deleteDeck(b.dataset.delYes); toast("Paquet supprimé"); viewHome(); });
-  $app.querySelectorAll("[data-size]").forEach(b => b.onclick = () => { S.size = +b.dataset.size; saveSettings(); viewHome(); });
-  const bind = (id, k) => document.getElementById(id).onchange = e => { S[k] = e.target.checked; saveSettings(); };
+  $app.querySelectorAll("[data-size]").forEach(b => b.onclick = () => { S.size = +b.dataset.size; saveSettings(); viewDeck(id); });
+  const bind = (el, k) => document.getElementById(el).onchange = e => { S[k] = e.target.checked; saveSettings(); };
   bind("o-shuffle", "shuffle"); bind("o-opts", "shuffleOpts"); bind("o-strict", "strict");
-  document.getElementById("reset").onclick = () => (document.getElementById("reset-box").hidden = false);
-  document.getElementById("reset-no").onclick = () => (document.getElementById("reset-box").hidden = true);
-  document.getElementById("reset-yes").onclick = () => { resetStats(); toast("Progression effacée"); viewHome(); };
-  if (sess) {
-    document.getElementById("resume").onclick = resumeSession;
-    document.getElementById("drop-sess").onclick = () => { clearSession(); viewHome(); };
+  if (!all) {
+    document.getElementById("export").onclick = () => download(`${deck.id}.json`, exportDeck(deck));
+    document.getElementById("del").onclick = () => (document.getElementById("confirm").hidden = false);
+    document.getElementById("del-no").onclick = () => (document.getElementById("confirm").hidden = true);
+    document.getElementById("del-yes").onclick = async () => { await deleteDeck(deck.id); toast("Paquet supprimé"); location.hash = ""; };
   }
   $app.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
     const m = b.dataset.mode;
@@ -300,7 +307,7 @@ function viewHome() {
     if (m === "cards") startLearn(cards, "cards", "Cartes recto verso");
     if (m === "weak") startLearn(weak, "quiz", "Points faibles");
     if (m === "exam") startExam(cards);
-    if (m === "sprint") startSprint(cards);
+    if (m === "sprint") startSprint(cards, ids);
   });
 }
 
@@ -589,7 +596,7 @@ function loadBatch() {
 const pips = () => LS.batches[LS.bi].map(c => `<i class="${LS.mastered.has(c) ? "done" : LS.failed.has(c) ? "bad" : ""}"></i>`).join("");
 function learnHeader() {
   const b = LS.batches[LS.bi];
-  return `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button>
+  return `<div class="sbar"><button class="btn ghost" id="quit">← Retour</button>
     <div class="prog"><span class="lbl"><span>Paquet ${LS.bi + 1}/${LS.batches.length}</span><span>${LS.mastered.size}/${b.length} maîtrisées</span></span>
     <span class="pips">${pips()}</span></div></div>`;
 }
@@ -684,7 +691,7 @@ function examCard() {
   const bar = EX.list.length <= 60
     ? EX.list.map((x, k) => `<i class="${k === EX.i ? "cur" : (EX.answers.get(x) || []).length ? "done" : ""}"></i>`).join("")
     : `<i class="done" style="flex:${EX.i + 1}"></i><i style="flex:${EX.list.length - EX.i - 1}"></i>`;
-  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button>
+  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Retour</button>
     <div class="prog"><span class="lbl"><span>Question ${EX.i + 1}/${EX.list.length}</span><span>${answered} répondue${answered > 1 ? "s" : ""}</span></span><span class="pips">${bar}</span></div></div>` +
     cardView(c, { perm, interactive: true, showDeck: EX.multiDeck });
   document.getElementById("quit").onclick = () => route();
@@ -726,7 +733,7 @@ function examEnd() {
   }
   const res = EX.res, good = res.filter(r => r.ok).length, wrong = res.filter(r => !r.ok).map(r => r.c);
   const note = (good / res.length * 20).toFixed(2).replace(".", ",");
-  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button></div>
+  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Retour</button></div>
   <article class="card">
     <span class="eyebrow">Examen blanc · ${plural(res.length, "question")}</span>
     <div class="row base"><span class="big">${note}</span><span class="muted">/ 20</span></div>
@@ -798,10 +805,10 @@ function resumeSession() {
 
 /* ---------- sprint ---------- */
 let SP = null;
-function startSprint(cards) {
+function startSprint(cards, ids = [...new Set(cards.map(c => c.deckId))]) {
   stopAll();
-  const key = S.selected.slice().sort().join("+");
-  SP = { queue: shuffle(cards), cards, end: Date.now() + 300000, good: 0, bad: 0, key, best: loadBest(key), multiDeck: new Set(cards.map(c => c.deckId)).size > 1 };
+  const key = ids.slice().sort().join("+");
+  SP = { queue: shuffle(cards), cards, ids, end: Date.now() + 300000, good: 0, bad: 0, key, best: loadBest(key), multiDeck: new Set(cards.map(c => c.deckId)).size > 1 };
   timerId = setInterval(() => {
     const left = Math.max(0, SP.end - Date.now());
     const el = document.getElementById("clock");
@@ -812,7 +819,7 @@ function startSprint(cards) {
 }
 function sprintCard() {
   const c = SP.queue[0], perm = permFor(c);
-  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button>
+  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Retour</button>
     <div class="prog"><span class="lbl"><span>${SP.good} justes</span><span>${SP.bad} fausses</span></span></div>
     <span class="timer" id="clock">5:00</span></div>` + cardView(c, { perm, interactive: true, showDeck: SP.multiDeck });
   document.getElementById("quit").onclick = () => route();
@@ -839,13 +846,13 @@ function sprintCard() {
 function sprintEnd() {
   stopAll();
   const rec = SP.good > SP.best; if (rec) saveBest(SP.key, SP.good);
-  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Accueil</button></div>
+  $app.innerHTML = `<div class="sbar"><button class="btn ghost" id="quit">← Retour</button></div>
   <article class="card"><span class="eyebrow">Sprint terminé</span>
     <div class="row base"><span class="big">${SP.good}</span><span class="muted">en 5 min</span></div>
     <p class="muted">${plural(SP.bad, "erreur")} · ${rec ? "nouveau record" : `record : ${SP.best}`}</p>
     <div class="actions"><button class="btn primary" id="again">Relancer un sprint</button></div></article>`;
   document.getElementById("quit").onclick = () => route();
-  document.getElementById("again").onclick = () => startSprint(SP.cards);
+  document.getElementById("again").onclick = () => startSprint(SP.cards, SP.ids);
 }
 
 /* ---------- démarrage ---------- */

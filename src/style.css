@@ -98,7 +98,13 @@ button { font: inherit; color: inherit; cursor: pointer }
 
 /* Paquets */
 .decks { list-style: none; margin: 0; padding: 0 }
-.deckrow { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--soft) }
+.deckrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--soft); color: inherit; text-decoration: none; transition: padding .2s }
+.deckrow:hover { padding-left: 8px }
+.deckrow .go { font-family: var(--f-mono); color: var(--muted); font-size: .95rem; text-transform: uppercase; white-space: nowrap }
+.deckrow .go::after { content: " →"; display: inline-block; transition: transform .2s }
+.deckrow:hover .go::after { transform: translateX(4px) }
+.back { display: inline-block; font-family: var(--f-mono); font-size: .95rem; color: var(--muted); text-decoration: none; margin-bottom: 14px }
+.back:hover { color: var(--fg) }
 .deckrow.on .dtitle { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px }
 .pick { display: grid }
 .pick input, .chk input { appearance: none; width: 18px; height: 18px; margin: 0; border: 1px solid var(--line); background: transparent; display: grid; place-items: center; cursor: pointer }
@@ -109,7 +115,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 .dmeta { font-family: var(--f-mono); font-size: .95rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em }
 .dact { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end }
 .confirm { grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: .92rem; border-left: 2px solid var(--ko); padding: 6px 0 6px 12px }
-@media (max-width: 560px) { .deckrow { grid-template-columns: 26px minmax(0, 1fr) } .dact { grid-column: 2; justify-content: flex-start } }
+
 .bar { height: 2px; background: var(--soft); display: flex; max-width: 320px; margin-top: 4px }
 .bar i { display: block; height: 100% }
 .bar .g { background: var(--fg) } .bar .r { background: var(--ko) }
